@@ -59,14 +59,6 @@ vi.mock('../contexts/SessionsContext', () => ({
   useSessions: () => ({ workspaces: workspacesRef.current, loading: loadingRef.current }),
 }));
 
-vi.mock('../components/WorkspaceHeader', () => ({
-  default: () => <div data-testid="workspace-header" />,
-}));
-
-vi.mock('../components/SessionTabs', () => ({
-  default: () => <div data-testid="session-tabs" />,
-}));
-
 const hookState = {
   draft: '',
   status: 'connecting' as 'connecting' | 'saved' | 'saving' | 'error',

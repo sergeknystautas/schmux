@@ -18,8 +18,6 @@ import { useModal } from '../components/ModalProvider';
 import { useToast } from '../components/ToastProvider';
 import { usePendingNavigation } from '../lib/navigation';
 import useSidebarLayout from '../hooks/useSidebarLayout';
-import WorkspaceHeader from '../components/WorkspaceHeader';
-import SessionTabs from '../components/SessionTabs';
 import Tooltip from '../components/Tooltip';
 import CopyButton from '../components/CopyButton';
 import { DownloadIcon } from '../components/Icons';
@@ -337,43 +335,27 @@ export default function DiffPage() {
 
   if (error) {
     return (
-      <>
-        {workspace && (
-          <>
-            <WorkspaceHeader workspace={workspace} />
-            <SessionTabs sessions={workspace.sessions || []} workspace={workspace} />
-          </>
-        )}
-        <div className="empty-state">
-          <div className="empty-state__icon">⚠️</div>
-          <h3 className="empty-state__title">Failed to load diff</h3>
-          <p className="empty-state__description">{error}</p>
-          <Link to="/" className="btn btn--primary">
-            Back to Home
-          </Link>
-        </div>
-      </>
+      <div className="empty-state">
+        <div className="empty-state__icon">⚠️</div>
+        <h3 className="empty-state__title">Failed to load diff</h3>
+        <p className="empty-state__description">{error}</p>
+        <Link to="/" className="btn btn--primary">
+          Back to Home
+        </Link>
+      </div>
     );
   }
 
   // Only show "no changes" after loading completes
   if (!loading && !error && (!diffData?.files || diffData.files.length === 0)) {
     return (
-      <>
-        {workspace && (
-          <>
-            <WorkspaceHeader workspace={workspace} />
-            <SessionTabs sessions={workspace.sessions || []} workspace={workspace} />
-          </>
-        )}
-        <div className="empty-state diff-tab-empty">
-          <h3 className="empty-state__title">No changes in workspace</h3>
-          <p className="empty-state__description">This workspace has no uncommitted changes</p>
-          <Link to="/" className="btn btn--primary">
-            Back to Home
-          </Link>
-        </div>
-      </>
+      <div className="empty-state diff-tab-empty">
+        <h3 className="empty-state__title">No changes in workspace</h3>
+        <p className="empty-state__description">This workspace has no uncommitted changes</p>
+        <Link to="/" className="btn btn--primary">
+          Back to Home
+        </Link>
+      </div>
     );
   }
 
@@ -382,39 +364,38 @@ export default function DiffPage() {
   // Show loading state inside the page structure (keeps header stable)
   if (loading) {
     return (
-      <>
-        {workspace && (
-          <>
-            <WorkspaceHeader workspace={workspace} />
-            <SessionTabs sessions={workspace.sessions || []} workspace={workspace} />
-          </>
-        )}
-        <div className="diff-page">
-          <div className="loading-state flex-1">
-            <div className="spinner"></div>
-            <span>Loading diff...</span>
-          </div>
+      <div className="diff-page">
+        <div className="loading-state flex-1">
+          <div className="spinner"></div>
+          <span>Loading diff...</span>
         </div>
-      </>
+      </div>
     );
   }
 
   return (
-    <>
-      {workspace && (
-        <>
-          <WorkspaceHeader workspace={workspace} />
-          <SessionTabs sessions={workspace.sessions || []} workspace={workspace} />
-        </>
-      )}
-
-      <div className="diff-page">
-        {!isRemoteAccess && (
-          <div className="diff-actions">
-            <span className="diff-actions__label">Diff in:</span>
-            {BUILTIN_DIFF_COMMANDS.map((cmd) => (
+    <div className="diff-page">
+      {!isRemoteAccess && (
+        <div className="diff-actions">
+          <span className="diff-actions__label">Diff in:</span>
+          {BUILTIN_DIFF_COMMANDS.map((cmd) => (
+            <button
+              key={`builtin-${cmd.name}`}
+              className="btn btn--sm btn--ghost btn--bordered"
+              onClick={() => handleExternalDiff(cmd)}
+              disabled={executingDiff !== null}
+            >
+              {executingDiff === cmd.name ? (
+                <div className="spinner spinner--small"></div>
+              ) : (
+                cmd.name
+              )}
+            </button>
+          ))}
+          {hasUserCommands &&
+            externalDiffCommands.map((cmd) => (
               <button
-                key={`builtin-${cmd.name}`}
+                key={cmd.name}
                 className="btn btn--sm btn--ghost btn--bordered"
                 onClick={() => handleExternalDiff(cmd)}
                 disabled={executingDiff !== null}
@@ -426,271 +407,255 @@ export default function DiffPage() {
                 )}
               </button>
             ))}
-            {hasUserCommands &&
-              externalDiffCommands.map((cmd) => (
-                <button
-                  key={cmd.name}
-                  className="btn btn--sm btn--ghost btn--bordered"
-                  onClick={() => handleExternalDiff(cmd)}
-                  disabled={executingDiff !== null}
-                >
-                  {executingDiff === cmd.name ? (
-                    <div className="spinner spinner--small"></div>
-                  ) : (
-                    cmd.name
-                  )}
-                </button>
-              ))}
-          </div>
-        )}
+        </div>
+      )}
 
-        <div className="diff-layout" ref={containerRef}>
-          <div
-            className={`diff-sidebar${keyboardFocus === 'left' ? ' diff-sidebar--focused' : ''} flex-shrink-0`}
-            style={{ width: `${sidebarWidth}px` }}
-            onClick={handleSidebarFocus}
-          >
-            <h3 className="diff-sidebar__title">Changed Files ({diffData?.files?.length || 0})</h3>
-            <div className="diff-file-list" data-testid="diff-file-list">
-              {diffData?.files?.map((file, index) => {
-                const { filename, directory } = splitPath(file.new_path || file.old_path || '');
-                const status = file.status || 'modified';
-                const statusIndicator =
-                  status === 'added'
-                    ? 'A'
-                    : status === 'deleted'
-                      ? 'D'
-                      : status === 'untracked'
-                        ? '?'
-                        : status === 'renamed'
-                          ? 'R'
-                          : 'M';
-                const statusClass =
-                  status === 'added' || status === 'untracked'
-                    ? 'diff-file-item__status--added'
-                    : status === 'deleted'
-                      ? 'diff-file-item__status--deleted'
+      <div className="diff-layout" ref={containerRef}>
+        <div
+          className={`diff-sidebar${keyboardFocus === 'left' ? ' diff-sidebar--focused' : ''} flex-shrink-0`}
+          style={{ width: `${sidebarWidth}px` }}
+          onClick={handleSidebarFocus}
+        >
+          <h3 className="diff-sidebar__title">Changed Files ({diffData?.files?.length || 0})</h3>
+          <div className="diff-file-list" data-testid="diff-file-list">
+            {diffData?.files?.map((file, index) => {
+              const { filename, directory } = splitPath(file.new_path || file.old_path || '');
+              const status = file.status || 'modified';
+              const statusIndicator =
+                status === 'added'
+                  ? 'A'
+                  : status === 'deleted'
+                    ? 'D'
+                    : status === 'untracked'
+                      ? '?'
                       : status === 'renamed'
-                        ? 'diff-file-item__status--renamed'
-                        : 'diff-file-item__status--modified';
-                return (
-                  <button
-                    key={file.new_path || file.old_path || index}
-                    className={`diff-file-item${selectedFileIndex === index ? ' diff-file-item--active' : ''}`}
-                    onClick={() => setSelectedFileIndex(index)}
-                    data-testid={`diff-file-${index}`}
-                  >
-                    <div className="diff-file-item__info">
-                      <span className={`diff-file-item__status ${statusClass}`}>
-                        {statusIndicator}
-                      </span>
-                      <span className="diff-file-item__name">{filename}</span>
-                      {directory && <span className="diff-file-item__dir">{directory}</span>}
-                    </div>
-                    <span className="diff-file-item__stats">
-                      {file.lines_added > 0 && (
-                        <span className="text-success">+{file.lines_added}</span>
-                      )}
-                      {file.lines_removed > 0 && (
-                        <span className="text-error">-{file.lines_removed}</span>
-                      )}
+                        ? 'R'
+                        : 'M';
+              const statusClass =
+                status === 'added' || status === 'untracked'
+                  ? 'diff-file-item__status--added'
+                  : status === 'deleted'
+                    ? 'diff-file-item__status--deleted'
+                    : status === 'renamed'
+                      ? 'diff-file-item__status--renamed'
+                      : 'diff-file-item__status--modified';
+              return (
+                <button
+                  key={file.new_path || file.old_path || index}
+                  className={`diff-file-item${selectedFileIndex === index ? ' diff-file-item--active' : ''}`}
+                  onClick={() => setSelectedFileIndex(index)}
+                  data-testid={`diff-file-${index}`}
+                >
+                  <div className="diff-file-item__info">
+                    <span className={`diff-file-item__status ${statusClass}`}>
+                      {statusIndicator}
                     </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div
-            className={`diff-resizer${isResizing ? ' diff-resizer--active' : ''}`}
-            onMouseDown={handleMouseDown}
-          />
-
-          <div
-            className={`diff-content${keyboardFocus === 'right' ? ' diff-content--focused' : ''}`}
-            data-testid="diff-viewer"
-            onClick={handleContentFocus}
-          >
-            {selectedFile && (
-              <>
-                <div className="diff-content__header">
-                  <h2 className="diff-content__title">
-                    {selectedFile.new_path || selectedFile.old_path}
-                    <CopyButton
-                      text={selectedFile.new_path || selectedFile.old_path || ''}
-                      label="path"
-                      className="copy-field__btn"
-                      testId="copy-path-btn"
-                    />
-                    {selectedFile.status !== 'deleted' && (
-                      <Tooltip content="Download file">
-                        <a
-                          className="copy-field__btn"
-                          data-testid="download-file-btn"
-                          href={getWorkspaceFileDownloadUrl(
-                            workspaceId ?? '',
-                            selectedFile.new_path || ''
-                          )}
-                          download
-                        >
-                          {DownloadIcon}
-                        </a>
-                      </Tooltip>
+                    <span className="diff-file-item__name">{filename}</span>
+                    {directory && <span className="diff-file-item__dir">{directory}</span>}
+                  </div>
+                  <span className="diff-file-item__stats">
+                    {file.lines_added > 0 && (
+                      <span className="text-success">+{file.lines_added}</span>
                     )}
-                    {/* Markdown preview: only for non-deleted files */}
-                    {selectedFile.status !== 'deleted' &&
-                      (selectedFile.new_path?.match(/\.(md|mdx)$/i) ||
-                        selectedFile.old_path?.match(/\.(md|mdx)$/i)) && (
-                        <button
-                          className="btn btn--sm btn--secondary"
-                          title="Preview markdown"
-                          disabled={openingPreview}
-                          onClick={async () => {
-                            const filepath = selectedFile.new_path || '';
-                            if (workspaceId) {
-                              setOpeningPreview(true);
-                              try {
-                                const { route } = await createTab(workspaceId, {
-                                  kind: 'markdown',
-                                  filepath,
-                                });
-                                setPendingNavigation({ type: 'tab', workspaceId, tabRoute: route });
-                              } catch {
-                                setOpeningPreview(false);
-                              }
-                            }
-                          }}
-                        >
-                          {openingPreview ? <span className="spinner spinner--small" /> : 'Preview'}
-                        </button>
-                      )}
-                    {/* Mermaid preview: only for non-deleted .mmd files */}
-                    {selectedFile.status !== 'deleted' &&
-                      (selectedFile.new_path?.match(/\.mmd$/i) ||
-                        selectedFile.old_path?.match(/\.mmd$/i)) && (
-                        <button
-                          className="btn btn--sm btn--secondary"
-                          title="Preview Mermaid diagram"
-                          disabled={openingPreview}
-                          onClick={async () => {
-                            const filepath = selectedFile.new_path || '';
-                            if (workspaceId) {
-                              setOpeningPreview(true);
-                              try {
-                                const { route } = await createTab(workspaceId, {
-                                  kind: 'mermaid',
-                                  filepath,
-                                });
-                                setPendingNavigation({ type: 'tab', workspaceId, tabRoute: route });
-                              } catch {
-                                setOpeningPreview(false);
-                              }
-                            }
-                          }}
-                        >
-                          {openingPreview ? <span className="spinner spinner--small" /> : 'Preview'}
-                        </button>
-                      )}
-                    {/* Image preview: only for non-deleted image files */}
-                    {selectedFile.status !== 'deleted' &&
-                      (selectedFile.new_path?.match(/\.(png|jpg|jpeg|webp|gif)$/i) ||
-                        selectedFile.old_path?.match(/\.(png|jpg|jpeg|webp|gif)$/i)) && (
-                        <Link
-                          className="btn btn--sm btn--secondary"
-                          to={`/diff/${workspaceId}/img/${encodeURIComponent(selectedFile.new_path || '')}`}
-                          title="Preview image"
-                        >
-                          Preview
-                        </Link>
-                      )}
-                    {/* HTML preview: only for non-deleted HTML files */}
-                    {selectedFile.status !== 'deleted' &&
-                      (selectedFile.new_path?.match(/\.html$/i) ||
-                        selectedFile.old_path?.match(/\.html$/i)) && (
-                        <button
-                          className="btn btn--sm btn--secondary"
-                          title="Preview HTML"
-                          disabled={openingPreview}
-                          onClick={async () => {
-                            const filepath = selectedFile.new_path || '';
-                            if (workspaceId) {
-                              setOpeningPreview(true);
-                              try {
-                                const { route } = await createTab(workspaceId, {
-                                  kind: 'html',
-                                  filepath,
-                                });
-                                setPendingNavigation({ type: 'tab', workspaceId, tabRoute: route });
-                              } catch {
-                                setOpeningPreview(false);
-                              }
-                            }
-                          }}
-                        >
-                          {openingPreview ? <span className="spinner spinner--small" /> : 'Preview'}
-                        </button>
-                      )}
-                  </h2>
-                  <span
-                    className={`badge badge--${selectedFile.status === 'added' ? 'success' : selectedFile.status === 'deleted' ? 'danger' : 'neutral'}`}
-                  >
-                    {selectedFile.status}
+                    {file.lines_removed > 0 && (
+                      <span className="text-error">-{file.lines_removed}</span>
+                    )}
                   </span>
-                </div>
-                <div className="diff-viewer-wrapper" ref={contentRef}>
-                  {/* Show image thumbnail for image files that are not deleted */}
-                  {selectedFile.status !== 'deleted' &&
-                  (selectedFile.new_path?.match(/\.(png|jpg|jpeg|webp|gif)$/i) ||
-                    selectedFile.old_path?.match(/\.(png|jpg|jpeg|webp|gif)$/i)) ? (
-                    <div className="diff-image-thumb">
-                      <img
-                        src={getWorkspaceFileUrl(workspaceId || '', selectedFile.new_path || '')}
-                        alt={selectedFile.new_path || ''}
-                      />
-                    </div>
-                  ) : isNonDeletedAudioFile(selectedFile) ? (
-                    <div className="diff-audio-preview" data-testid="diff-audio-preview">
-                      <audio
-                        controls
-                        preload="metadata"
-                        src={getWorkspaceFileUrl(workspaceId || '', selectedFile.new_path || '')}
-                      >
-                        <a
-                          href={getWorkspaceFileUrl(workspaceId || '', selectedFile.new_path || '')}
-                          download={selectedFile.new_path || ''}
-                        >
-                          Download audio
-                        </a>
-                      </audio>
-                    </div>
-                  ) : selectedFile.is_binary ? (
-                    <div className="diff-binary-notice">Binary file not shown</div>
-                  ) : !selectedContentState || selectedContentState.status === 'loading' ? (
-                    <div className="loading-state">
-                      <div className="spinner"></div>
-                      <span>Loading {splitPath(selectedKey).filename}…</span>
-                    </div>
-                  ) : selectedContentState.status === 'error' ? (
-                    <div className="diff-binary-notice">{selectedContentState.message}</div>
-                  ) : (
-                    <ReactDiffViewer
-                      oldValue={selectedContentState.content.old_content || ''}
-                      newValue={selectedContentState.content.new_content || ''}
-                      splitView={false}
-                      useDarkTheme={theme === 'dark'}
-                      hideLineNumbers={false}
-                      showDiffOnly={true}
-                      compareMethod={DiffMethod.DIFF_TRIMMED_LINES}
-                      disableWordDiff={true}
-                      extraLinesSurroundingDiff={3}
-                    />
-                  )}
-                </div>
-              </>
-            )}
+                </button>
+              );
+            })}
           </div>
         </div>
+
+        <div
+          className={`diff-resizer${isResizing ? ' diff-resizer--active' : ''}`}
+          onMouseDown={handleMouseDown}
+        />
+
+        <div
+          className={`diff-content${keyboardFocus === 'right' ? ' diff-content--focused' : ''}`}
+          data-testid="diff-viewer"
+          onClick={handleContentFocus}
+        >
+          {selectedFile && (
+            <>
+              <div className="diff-content__header">
+                <h2 className="diff-content__title">
+                  {selectedFile.new_path || selectedFile.old_path}
+                  <CopyButton
+                    text={selectedFile.new_path || selectedFile.old_path || ''}
+                    label="path"
+                    className="copy-field__btn"
+                    testId="copy-path-btn"
+                  />
+                  {selectedFile.status !== 'deleted' && (
+                    <Tooltip content="Download file">
+                      <a
+                        className="copy-field__btn"
+                        data-testid="download-file-btn"
+                        href={getWorkspaceFileDownloadUrl(
+                          workspaceId ?? '',
+                          selectedFile.new_path || ''
+                        )}
+                        download
+                      >
+                        {DownloadIcon}
+                      </a>
+                    </Tooltip>
+                  )}
+                  {/* Markdown preview: only for non-deleted files */}
+                  {selectedFile.status !== 'deleted' &&
+                    (selectedFile.new_path?.match(/\.(md|mdx)$/i) ||
+                      selectedFile.old_path?.match(/\.(md|mdx)$/i)) && (
+                      <button
+                        className="btn btn--sm btn--secondary"
+                        title="Preview markdown"
+                        disabled={openingPreview}
+                        onClick={async () => {
+                          const filepath = selectedFile.new_path || '';
+                          if (workspaceId) {
+                            setOpeningPreview(true);
+                            try {
+                              const { route } = await createTab(workspaceId, {
+                                kind: 'markdown',
+                                filepath,
+                              });
+                              setPendingNavigation({ type: 'tab', workspaceId, tabRoute: route });
+                            } catch {
+                              setOpeningPreview(false);
+                            }
+                          }
+                        }}
+                      >
+                        {openingPreview ? <span className="spinner spinner--small" /> : 'Preview'}
+                      </button>
+                    )}
+                  {/* Mermaid preview: only for non-deleted .mmd files */}
+                  {selectedFile.status !== 'deleted' &&
+                    (selectedFile.new_path?.match(/\.mmd$/i) ||
+                      selectedFile.old_path?.match(/\.mmd$/i)) && (
+                      <button
+                        className="btn btn--sm btn--secondary"
+                        title="Preview Mermaid diagram"
+                        disabled={openingPreview}
+                        onClick={async () => {
+                          const filepath = selectedFile.new_path || '';
+                          if (workspaceId) {
+                            setOpeningPreview(true);
+                            try {
+                              const { route } = await createTab(workspaceId, {
+                                kind: 'mermaid',
+                                filepath,
+                              });
+                              setPendingNavigation({ type: 'tab', workspaceId, tabRoute: route });
+                            } catch {
+                              setOpeningPreview(false);
+                            }
+                          }
+                        }}
+                      >
+                        {openingPreview ? <span className="spinner spinner--small" /> : 'Preview'}
+                      </button>
+                    )}
+                  {/* Image preview: only for non-deleted image files */}
+                  {selectedFile.status !== 'deleted' &&
+                    (selectedFile.new_path?.match(/\.(png|jpg|jpeg|webp|gif)$/i) ||
+                      selectedFile.old_path?.match(/\.(png|jpg|jpeg|webp|gif)$/i)) && (
+                      <Link
+                        className="btn btn--sm btn--secondary"
+                        to={`/diff/${workspaceId}/img/${encodeURIComponent(selectedFile.new_path || '')}`}
+                        title="Preview image"
+                      >
+                        Preview
+                      </Link>
+                    )}
+                  {/* HTML preview: only for non-deleted HTML files */}
+                  {selectedFile.status !== 'deleted' &&
+                    (selectedFile.new_path?.match(/\.html$/i) ||
+                      selectedFile.old_path?.match(/\.html$/i)) && (
+                      <button
+                        className="btn btn--sm btn--secondary"
+                        title="Preview HTML"
+                        disabled={openingPreview}
+                        onClick={async () => {
+                          const filepath = selectedFile.new_path || '';
+                          if (workspaceId) {
+                            setOpeningPreview(true);
+                            try {
+                              const { route } = await createTab(workspaceId, {
+                                kind: 'html',
+                                filepath,
+                              });
+                              setPendingNavigation({ type: 'tab', workspaceId, tabRoute: route });
+                            } catch {
+                              setOpeningPreview(false);
+                            }
+                          }
+                        }}
+                      >
+                        {openingPreview ? <span className="spinner spinner--small" /> : 'Preview'}
+                      </button>
+                    )}
+                </h2>
+                <span
+                  className={`badge badge--${selectedFile.status === 'added' ? 'success' : selectedFile.status === 'deleted' ? 'danger' : 'neutral'}`}
+                >
+                  {selectedFile.status}
+                </span>
+              </div>
+              <div className="diff-viewer-wrapper" ref={contentRef}>
+                {/* Show image thumbnail for image files that are not deleted */}
+                {selectedFile.status !== 'deleted' &&
+                (selectedFile.new_path?.match(/\.(png|jpg|jpeg|webp|gif)$/i) ||
+                  selectedFile.old_path?.match(/\.(png|jpg|jpeg|webp|gif)$/i)) ? (
+                  <div className="diff-image-thumb">
+                    <img
+                      src={getWorkspaceFileUrl(workspaceId || '', selectedFile.new_path || '')}
+                      alt={selectedFile.new_path || ''}
+                    />
+                  </div>
+                ) : isNonDeletedAudioFile(selectedFile) ? (
+                  <div className="diff-audio-preview" data-testid="diff-audio-preview">
+                    <audio
+                      controls
+                      preload="metadata"
+                      src={getWorkspaceFileUrl(workspaceId || '', selectedFile.new_path || '')}
+                    >
+                      <a
+                        href={getWorkspaceFileUrl(workspaceId || '', selectedFile.new_path || '')}
+                        download={selectedFile.new_path || ''}
+                      >
+                        Download audio
+                      </a>
+                    </audio>
+                  </div>
+                ) : selectedFile.is_binary ? (
+                  <div className="diff-binary-notice">Binary file not shown</div>
+                ) : !selectedContentState || selectedContentState.status === 'loading' ? (
+                  <div className="loading-state">
+                    <div className="spinner"></div>
+                    <span>Loading {splitPath(selectedKey).filename}…</span>
+                  </div>
+                ) : selectedContentState.status === 'error' ? (
+                  <div className="diff-binary-notice">{selectedContentState.message}</div>
+                ) : (
+                  <ReactDiffViewer
+                    oldValue={selectedContentState.content.old_content || ''}
+                    newValue={selectedContentState.content.new_content || ''}
+                    splitView={false}
+                    useDarkTheme={theme === 'dark'}
+                    hideLineNumbers={false}
+                    showDiffOnly={true}
+                    compareMethod={DiffMethod.DIFF_TRIMMED_LINES}
+                    disableWordDiff={true}
+                    extraLinesSurroundingDiff={3}
+                  />
+                )}
+              </div>
+            </>
+          )}
+        </div>
       </div>
-    </>
+    </div>
   );
 }

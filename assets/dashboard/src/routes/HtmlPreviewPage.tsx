@@ -3,8 +3,6 @@ import { useParams, Link, useNavigate, useLocation } from 'react-router';
 import { getFileContent, getWorkspaceFileUrl, getHtmlOpenUrl, getErrorMessage } from '../lib/api';
 import { rewriteHtmlRelativePaths } from '../lib/pathUtils';
 import { useSessions } from '../contexts/SessionsContext';
-import WorkspaceHeader from '../components/WorkspaceHeader';
-import SessionTabs from '../components/SessionTabs';
 import Tooltip from '../components/Tooltip';
 import CopyButton from '../components/CopyButton';
 import { DownloadIcon, ExternalLinkIcon } from '../components/Icons';
@@ -100,108 +98,83 @@ export default function HtmlPreviewPage() {
 
   if (loading) {
     return (
-      <>
-        {workspace && (
-          <>
-            <WorkspaceHeader workspace={workspace} />
-            <SessionTabs sessions={workspace.sessions || []} workspace={workspace} />
-          </>
-        )}
-        <div className="diff-page">
-          <div className="loading-state flex-1">
-            <div className="spinner"></div>
-            <span>Loading preview...</span>
-          </div>
+      <div className="diff-page">
+        <div className="loading-state flex-1">
+          <div className="spinner"></div>
+          <span>Loading preview...</span>
         </div>
-      </>
+      </div>
     );
   }
 
   if (error) {
     return (
-      <>
-        {workspace && (
-          <>
-            <WorkspaceHeader workspace={workspace} />
-            <SessionTabs sessions={workspace.sessions || []} workspace={workspace} />
-          </>
-        )}
-        <div className="diff-page">
-          <div className="empty-state flex-1">
-            <div className="empty-state__icon">!</div>
-            <h3 className="empty-state__title">Failed to load preview</h3>
-            <p className="empty-state__description">{error}</p>
-            <Link to={`/diff/${workspaceId}`} className="btn btn--primary">
-              Back to Diff
-            </Link>
-          </div>
+      <div className="diff-page">
+        <div className="empty-state flex-1">
+          <div className="empty-state__icon">!</div>
+          <h3 className="empty-state__title">Failed to load preview</h3>
+          <p className="empty-state__description">{error}</p>
+          <Link to={`/diff/${workspaceId}`} className="btn btn--primary">
+            Back to Diff
+          </Link>
         </div>
-      </>
+      </div>
     );
   }
 
   return (
-    <>
-      {workspace && (
-        <>
-          <WorkspaceHeader workspace={workspace} />
-          <SessionTabs sessions={workspace.sessions || []} workspace={workspace} />
-        </>
-      )}
-
-      <div className="diff-page">
-        <div className="diff-content diff-content--standalone">
-          <div className="diff-content__header">
-            <h2 className="diff-content__title">
-              {decodedFilepath}
-              <CopyButton
-                text={decodedFilepath}
-                label="path"
-                className="copy-field__btn"
-                testId="copy-path-btn"
-              />
-              <Tooltip content="Open in new window">
-                <a
-                  className="copy-field__btn"
-                  data-testid="open-new-window"
-                  aria-label="Open in new window"
-                  href={workspaceId ? getHtmlOpenUrl(workspaceId, decodedFilepath) : '#'}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  {ExternalLinkIcon}
-                </a>
-              </Tooltip>
-              <Tooltip content="Download HTML file">
-                <a
-                  className="copy-field__btn"
-                  data-testid="download-html"
-                  aria-label="Download HTML file"
-                  href={workspaceId ? getWorkspaceFileUrl(workspaceId, decodedFilepath) : '#'}
-                  download={decodedFilepath.split('/').pop() || 'file.html'}
-                >
-                  {DownloadIcon}
-                </a>
-              </Tooltip>
-            </h2>
-            {hasScripts && (
-              <span className="diff-content__script-warning" data-testid="script-warning">
-                JavaScript is disabled in preview — page may not render as intended
-              </span>
-            )}
-          </div>
-          <div className="diff-viewer-wrapper">
-            <iframe
-              ref={iframeRef}
-              className="diff-html-frame"
-              srcDoc={rewrittenHtml}
-              sandbox="allow-same-origin"
-              title={`HTML preview: ${decodedFilepath}`}
-              onLoad={handleIframeLoad}
+    <div className="diff-page">
+      <div className="diff-content diff-content--standalone">
+        <div className="diff-content__header">
+          <h2 className="diff-content__title">
+            {decodedFilepath}
+            <CopyButton
+              text={decodedFilepath}
+              label="path"
+              className="copy-field__btn"
+              testId="copy-path-btn"
             />
-          </div>
+            <Tooltip content="Open in new window">
+              <a
+                className="copy-field__btn"
+                data-testid="open-new-window"
+                aria-label="Open in new window"
+                href={workspaceId ? getHtmlOpenUrl(workspaceId, decodedFilepath) : '#'}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {ExternalLinkIcon}
+              </a>
+            </Tooltip>
+            <Tooltip content="Download HTML file">
+              <a
+                className="copy-field__btn"
+                data-testid="download-html"
+                aria-label="Download HTML file"
+                href={workspaceId ? getWorkspaceFileUrl(workspaceId, decodedFilepath) : '#'}
+                download={decodedFilepath.split('/').pop() || 'file.html'}
+              >
+                {DownloadIcon}
+              </a>
+            </Tooltip>
+          </h2>
+          {hasScripts && (
+            <span className="diff-content__script-warning" data-testid="script-warning">
+              JavaScript is disabled in preview — page may not render as intended
+            </span>
+          )}
+        </div>
+        <div className="diff-viewer-wrapper">
+          <iframe
+            ref={iframeRef}
+            className="diff-html-frame"
+            srcDoc={rewrittenHtml}
+            sandbox="allow-same-origin"
+            title={`HTML preview: ${decodedFilepath}`}
+            onLoad={handleIframeLoad}
+          />
         </div>
       </div>
-    </>
+    </div>
   );
 }

@@ -53,11 +53,12 @@ assets/dashboard/src/
 ├── components/               # ~30 reusable UI components
 │   ├── AppShell.tsx          # Layout wrapper (sidebar + Outlet)
 │   ├── ErrorBoundary.tsx     # React error boundary
+│   ├── WorkspaceView.tsx     # Shared workspace layout (header + tabs + outlet)
 │   ├── SessionTabs.tsx       # Draggable session + accessory tab bar
 │   ├── WorkspaceHeader.tsx   # Workspace info header
 │   ├── ActionDropdown.tsx    # Quick launch + emerged actions dropdown
 │   ├── PastebinDropdown.tsx  # Quick-paste text clips
-│   ├── GitHistoryDAG.tsx     # SVG commit graph
+│   ├── CommitHistoryDAG.tsx # SVG commit graph
 │   ├── ToolsSection.tsx      # Sidebar tools nav
 │   ├── EventMonitor.tsx      # Real-time event stream (dev mode)
 │   ├── StreamMetricsPanel.tsx # WebSocket stream health (dev mode)
@@ -83,6 +84,7 @@ assets/dashboard/src/
 │   ├── useTheme.ts           # Dark/light toggle (localStorage)
 │   ├── useLocalStorage.ts    # Generic localStorage hook
 │   ├── useTabOrder.ts        # Session tab drag reorder
+│   ├── useRegisterPaste.ts   # Registers a session page's paste target
 │   ├── useSidebarLayout.ts   # Resizable sidebar + keyboard nav
 │   ├── useSync.ts            # Git sync operations
 │   ├── useFloorManager.ts    # Floor manager state
@@ -94,6 +96,7 @@ assets/dashboard/src/
 │   ├── csrf.ts               # CSRF token reading + header injection
 │   ├── terminalStream.ts     # xterm.js WebSocket class
 │   ├── navigation.ts         # Workspace nav + pending navigation
+│   ├── workspaceRoutes.ts    # Workspace route paths (shared by App + WorkspaceView)
 │   ├── types.ts              # Manual TypeScript types
 │   ├── types.generated.ts    # Auto-generated from Go (DO NOT EDIT)
 │   ├── gitGraphLayout.ts     # Commit DAG layout algorithm
@@ -106,7 +109,7 @@ assets/dashboard/src/
 │   ├── SessionDetailPage.tsx # Live terminal view
 │   ├── SpawnPage.tsx         # Multi-step spawn wizard
 │   ├── DiffPage.tsx          # Git diff viewer
-│   ├── GitGraphPage.tsx      # Interactive commit graph
+│   ├── CommitGraphPage.tsx   # Interactive commit graph
 │   ├── ConfigPage.tsx        # Settings editor (tabbed)
 │   ├── EnvironmentPage.tsx   # System vs tmux env comparison
 │   ├── TimelapsePage.tsx     # Session recording viewer
@@ -164,20 +167,20 @@ All network calls go through `lib/transport.ts`. Production uses native browser 
 
 ## Routing
 
-All routes are nested under `AppShell` (sidebar + `<Outlet />`).
+All routes are nested under `AppShell` (sidebar + `<Outlet />`). Workspace-scoped routes nest one level deeper, under the shared `WorkspaceView` layout route (see below).
 
 | Path                                    | Page                          |
 | --------------------------------------- | ----------------------------- |
 | `/`                                     | HomePage                      |
-| `/sessions/:sessionId`                  | SessionDetailPage             |
+| `/sessions/:sessionId`                  | SessionPage                   |
 | `/spawn`                                | SpawnPage                     |
 | `/diff/:workspaceId`                    | DiffPage                      |
 | `/diff/:workspaceId/md/:filepath`       | MarkdownPreviewPage           |
 | `/diff/:workspaceId/mmd/:filepath`      | MermaidPreviewPage            |
 | `/diff/:workspaceId/img/:filepath`      | ImagePreviewPage              |
 | `/diff/:workspaceId/html/:filepath`     | HtmlPreviewPage               |
-| `/commits/:workspaceId`                 | GitGraphPage                  |
-| `/commits/:workspaceId/:commitHash`     | GitCommitPage                 |
+| `/commits/:workspaceId`                 | CommitGraphPage               |
+| `/commits/:workspaceId/:commitHash`     | CommitDetailPage              |
 | `/preview/:workspaceId/:previewId`      | PreviewPage                   |
 | `/resolve-conflict/:workspaceId/:tabId` | LinearSyncResolveConflictPage |
 | `/config`                               | ConfigPage                    |
@@ -191,6 +194,60 @@ All routes are nested under `AppShell` (sidebar + `<Outlet />`).
 | `/timelapse`                            | TimelapsePage                 |
 | `/repofeed`                             | RepofeedPage                  |
 | `/tips`                                 | TipsPage                      |
+
+### Workspace view layout
+
+Every workspace-scoped page renders inside one shared layout route, `WorkspaceView` (`components/WorkspaceView.tsx`). It resolves the workspace from the location and the dashboard snapshot, renders `WorkspaceHeader` and `SessionTabs` above the page content, and puts a `Suspense` boundary around the outlet.
+
+```
+AppShell
+└── WorkspaceView            # pathless layout route
+    ├── WorkspaceHeader      # workspace identity, branch, diff stats
+    ├── SessionTabs          # session tabs + accessory tabs
+    └── Suspense → Outlet    # the selected page's content
+```
+
+Workspace route paths are declared once in `lib/workspaceRoutes.ts` (`WORKSPACE_ROUTES`) and consumed by both `App.tsx` (the route declarations) and `WorkspaceView` (`matchWorkspaceRoute`), so the two cannot drift apart. Global pages (Home, Config, Logs, Flights, …) and the spawn form without a workspace stay outside this layout and keep their own layouts.
+
+| File                           | Responsibility                                                                   |
+| ------------------------------ | -------------------------------------------------------------------------------- |
+| `components/WorkspaceView.tsx` | Resolves the workspace, renders header and tabs, isolates loading of the outlet. |
+| `lib/workspaceRoutes.ts`       | Single source of truth for workspace route paths.                                |
+| `hooks/useRegisterPaste.ts`    | Lets a mounted session page hand its paste target to the tab bar.                |
+| `components/SessionTabs.tsx`   | Selection, tab actions, visual state, paste interaction.                         |
+| `routes/*Page.tsx`             | Tab content, page-specific loading and errors.                                   |
+
+**Ownership split**
+
+| Concern                                              | Owner                    |
+| ---------------------------------------------------- | ------------------------ |
+| Workspace header, tab bar, layout                    | `WorkspaceView`          |
+| Tab content, data loading, errors, session lifecycle | the selected page        |
+| Which tab is selected                                | the existing destination |
+
+Selection is derived, never stored separately: `WorkspaceView` derives the workspace and the selected tab from `useLocation()` plus `useSessions()`. Session destinations resolve through session membership, workspace-scoped spawn through its `workspace_id` query parameter, accessory pages through their route parameter. A destination with no matching accessory record keeps its existing page and highlighting behavior.
+
+**Why the Suspense boundary sits inside the view.** The lazy page modules are imported by the routes, and the boundary used to wrap the whole dashboard shell — a suspended module hid the shell with it. Moving the boundary into the content slot lets the header and tab bar paint first and the tab's content fill in afterwards, so the destination is visible while its code, chat history, or diff data is still loading. The boundary is keyed by page type (and by workspace for diff): switching page types starts a fresh boundary, while parameter changes within a page type keep the page mounted so its session and page lifecycles continue.
+
+**Paste dispatch.** The tab bar's pastebin button needs the mounted session's input target, which the page owns. `WorkspaceView` publishes a `registerPaste(handler)` callback through the outlet context (`hooks/useRegisterPaste.ts`); a session page registers its handler on mount and unregisters on cleanup. The button stays disabled while no handler is registered, so a paste goes to nothing rather than to the session the user just left. Registrations are scoped to `location.key`, so a superseded destination cannot receive a paste.
+
+**Navigation compatibility.** The shared view changes when the destination appears, never where it points:
+
+| Entry or action                          | Required result                                                                                                                                        |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Open a workspace from the nav helper     | The in-progress conflict tab when present; otherwise the first session in tab order; otherwise diff when there are changes, workspace spawn otherwise. |
+| Fulfill a pending workspace navigation   | That path's first session in snapshot order, then its diff or spawn fallback.                                                                          |
+| Open a session or accessory tab directly | That exact tab, preserving nested accessory matches and the most-specific active-tab rule.                                                             |
+| Create a session or accessory tab        | The existing readiness gate and destination. Workspace chrome renders once navigation has selected a destination and the workspace is known.           |
+| Close the active accessory tab           | The first session or Home. Closing an inactive accessory tab keeps the selection.                                                                      |
+| The selected session disappears          | The existing snapshot gate and recovery order, including the helper's return destination, workspace recovery, and Home.                                |
+| Reload, Back, Forward                    | The same workspace and selected tab, restored from the destination and the current snapshot.                                                           |
+
+**Common modification patterns**
+
+- To add a workspace page: add its path to `WORKSPACE_ROUTES`, declare the route under the `WorkspaceView` route group in `App.tsx`, and let the page render only its content — the shared view already supplies the header and tab bar.
+- To let a page own the paste target: call `useRegisterPaste(handler)` with a stable handler.
+- To change which tab is highlighted: change the selection rule in `SessionTabs` or the derivation in `WorkspaceView` — do not add a separate selection state.
 
 ## WebSocket connections
 
@@ -208,6 +265,8 @@ All routes are nested under `AppShell` (sidebar + `<Outlet />`).
 - **No UI component library.** Total control over look and feel, smaller bundle, no lock-in.
 - **CSS over CSS-in-JS.** Design tokens in CSS custom properties. No runtime CSS generation.
 - **Pluggable transport.** `lib/transport.ts` allows tests to substitute mock fetch/WebSocket without mocking globals.
+- **One shared workspace view, not a header per page.** Rendering `WorkspaceHeader` and `SessionTabs` inside each page made the destination wait for the page's code, chat history, or diff data before anything appeared. `WorkspaceView` owns the chrome and the page owns its content, so the destination is visible while it loads. The trade-off: pages must not render their own header, and the tab bar's reset behavior now comes from its `key` instead of a page remount.
+- **Selection is derived from the destination, not stored.** The shared view computes the workspace and the selected tab from the location and the dashboard snapshot. A separate mutable selection state would drift from the URL and break reload, Back, and Forward.
 
 ## Gotchas
 
@@ -216,3 +275,8 @@ All routes are nested under `AppShell` (sidebar + `<Outlet />`).
 - **Never run npm/vite directly.** Build via `go run ./cmd/build-dashboard`. Test via `./test.sh`.
 - **Session/workspace state comes from WebSocket, not REST.** Don't add polling for data that's already broadcast.
 - **Derived state belongs in render, not useEffect.** Compute derived values during render, not via `useEffect` + `setState`.
+- **A workspace page must not render `WorkspaceHeader` or `SessionTabs`.** `WorkspaceView` already renders them; a page that renders its own produces two tab bars.
+- **Add workspace route paths to `WORKSPACE_ROUTES`.** `App.tsx` declares the routes and `WorkspaceView` matches the location against the same table — a path added to only one of them silently loses the header and tab bar.
+- **The tab bar's `key` controls when its popovers reset.** `tabBarKey` is `[workspaceId, pageKey, location.key-for-spawn]`; it reproduces the remounts that page-level rendering used to cause. Change it only alongside a deliberate change to when the tab bar may keep its state.
+- **Don't move the `Suspense` boundary back up to the dashboard shell.** That is what made a loading page hide the whole dashboard.
+- **The pastebin is disabled without a registered paste target.** That is deliberate: it means "the session you just chose is still loading", not "the feature is broken".

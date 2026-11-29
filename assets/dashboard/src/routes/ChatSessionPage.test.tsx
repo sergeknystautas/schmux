@@ -16,12 +16,6 @@ const mockSetPendingNavigation = vi.fn();
 
 vi.mock('../contexts/SessionsContext', () => ({ useSessions: vi.fn() }));
 vi.mock('../hooks/useChatSocket', () => ({ useChatSocket: vi.fn() }));
-vi.mock('../components/WorkspaceHeader', () => ({
-  default: () => <div data-testid="workspace-header" />,
-}));
-vi.mock('../components/SessionTabs', () => ({
-  default: () => <div data-testid="session-tabs" />,
-}));
 vi.mock('../components/RestartSessionModal', () => ({
   default: () => null,
 }));
@@ -164,11 +158,9 @@ describe('ChatSessionPage', () => {
     useChatSocketMock.mockReturnValue(chatSocketReturn());
   });
 
-  it('renders the conversation, header, and tabs', () => {
+  it('renders the conversation', () => {
     renderPage();
     expect(screen.getByText('hello from the user')).toBeInTheDocument();
-    expect(screen.getByTestId('workspace-header')).toBeInTheDocument();
-    expect(screen.getByTestId('session-tabs')).toBeInTheDocument();
   });
 
   it('opens a chat file link through pending React tab navigation', async () => {

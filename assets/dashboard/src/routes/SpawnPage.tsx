@@ -13,8 +13,6 @@ import { useConfig } from '../contexts/ConfigContext';
 import { useSessions } from '../contexts/SessionsContext';
 import { usePendingNavigation } from '../lib/navigation';
 import { getQuickLaunchItems } from '../lib/quicklaunch';
-import WorkspaceHeader from '../components/WorkspaceHeader';
-import SessionTabs from '../components/SessionTabs';
 import PromptTextarea from '../components/PromptTextarea';
 import Tooltip from '../components/Tooltip';
 import AttachmentChips from '../components/AttachmentChips';
@@ -246,6 +244,10 @@ export default function SpawnPage() {
 
   // Get current workspace for header display
   const currentWorkspace = workspaces?.find((ws) => ws.id === resolvedWorkspaceId);
+  // WorkspaceView renders the workspace header and tabs for a scoped form once
+  // the snapshot is ready; without them the form shows its own heading.
+  const workspaceViewShowsWorkspace =
+    !!urlWorkspaceId && !sessionsLoading && !!workspaces?.some((ws) => ws.id === urlWorkspaceId);
   const sourceRepository = currentWorkspace
     ? repos.find((repo) => repo.url === currentWorkspace.repo)
     : undefined;
@@ -1014,17 +1016,7 @@ export default function SpawnPage() {
   // Form screen
   return (
     <>
-      {currentWorkspace && (
-        <>
-          <WorkspaceHeader workspace={currentWorkspace} />
-          <SessionTabs
-            sessions={currentWorkspace.sessions || []}
-            workspace={currentWorkspace}
-            activeSpawnTab
-          />
-        </>
-      )}
-      {!currentWorkspace && (
+      {!workspaceViewShowsWorkspace && (
         <div className="app-header">
           <div className="app-header__info">
             <h1 className="app-header__meta">What do you want me to do?</h1>

@@ -55,14 +55,6 @@ vi.mock('../contexts/SessionsContext', () => ({
   }),
 }));
 
-vi.mock('../components/WorkspaceHeader', () => ({
-  default: () => <div data-testid="workspace-header" />,
-}));
-
-vi.mock('../components/SessionTabs', () => ({
-  default: () => <div data-testid="session-tabs" />,
-}));
-
 import { getFileContent } from '../lib/api';
 const mockGetFileContent = vi.mocked(getFileContent);
 
@@ -130,15 +122,6 @@ describe('HtmlPreviewPage', () => {
 
     await waitFor(() => {
       expect(screen.getByText('index.html')).toBeInTheDocument();
-    });
-  });
-
-  it('renders workspace header and session tabs', async () => {
-    renderAt('/diff/ws-001/html/index.html');
-
-    await waitFor(() => {
-      expect(screen.getByTestId('workspace-header')).toBeInTheDocument();
-      expect(screen.getByTestId('session-tabs')).toBeInTheDocument();
     });
   });
 

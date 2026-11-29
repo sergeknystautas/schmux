@@ -33,14 +33,6 @@ vi.mock('../contexts/SessionsContext', () => ({
   useSessions: () => ({ workspaces: mockWorkspaces }),
 }));
 
-vi.mock('../components/WorkspaceHeader', () => ({
-  default: () => <div>header</div>,
-}));
-
-vi.mock('../components/SessionTabs', () => ({
-  default: () => <div>tabs</div>,
-}));
-
 vi.mock('../components/LinearSyncResolveConflictProgress', () => ({
   default: (props: {
     workspaceId: string;

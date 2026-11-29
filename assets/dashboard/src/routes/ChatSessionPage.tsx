@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router';
-import WorkspaceHeader from '../components/WorkspaceHeader';
-import SessionTabs from '../components/SessionTabs';
+import { useRegisterPaste } from '../hooks/useRegisterPaste';
 import SessionSidebar from '../components/SessionSidebar';
 import RestartSessionModal from '../components/RestartSessionModal';
 import Tooltip from '../components/Tooltip';
@@ -63,6 +62,9 @@ export default function ChatSessionPage() {
   const sessionData = sessionId ? sessionsById[sessionId] : null;
   const workspace = workspaces?.find((ws) => ws.id === sessionData?.workspace_id);
   const workspaceId = workspace?.id;
+
+  const handlePaste = useCallback((content: string) => composerRef.current?.insert(content), []);
+  useRegisterPaste(handlePaste);
 
   const handleOpenWorkspaceFile = useCallback(
     async (filePath: string) => {
@@ -286,18 +288,6 @@ export default function ChatSessionPage() {
 
   return (
     <>
-      {workspace && (
-        <>
-          <WorkspaceHeader workspace={workspace} />
-          <SessionTabs
-            sessions={workspace.sessions || []}
-            currentSessionId={sessionId}
-            workspace={workspace}
-            onPaste={(content) => composerRef.current?.insert(content)}
-          />
-        </>
-      )}
-
       <div
         className={`session-detail${sidebarCollapsed ? ' session-detail--sidebar-collapsed' : ''}`}
       >

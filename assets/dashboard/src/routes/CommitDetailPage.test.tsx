@@ -33,14 +33,6 @@ vi.mock('../contexts/SessionsContext', () => ({
   }),
 }));
 
-vi.mock('../components/WorkspaceHeader', () => ({
-  default: () => <div data-testid="workspace-header" />,
-}));
-
-vi.mock('../components/SessionTabs', () => ({
-  default: () => <div data-testid="session-tabs" />,
-}));
-
 import { getCommitDetail, getDiffFile } from '../lib/api';
 const mockGetCommitDetail = vi.mocked(getCommitDetail);
 const mockGetDiffFile = vi.mocked(getDiffFile);

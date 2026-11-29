@@ -844,8 +844,7 @@ export default function SessionTabs({
 
   // Helper to render the pastebin button
   const renderPastebinButton = () => {
-    const hasActiveSession = Boolean(currentSessionId);
-    const disabled = !hasActiveSession;
+    const disabled = !currentSessionId || !onPaste;
 
     return (
       <>

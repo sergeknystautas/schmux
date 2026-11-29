@@ -8,8 +8,6 @@ import {
 } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import mermaid from 'mermaid';
-import WorkspaceHeader from '../components/WorkspaceHeader';
-import SessionTabs from '../components/SessionTabs';
 import Tooltip from '../components/Tooltip';
 import CopyButton from '../components/CopyButton';
 import { DownloadIcon, ExternalLinkIcon } from '../components/Icons';
@@ -337,160 +335,136 @@ export default function MermaidPreviewPage() {
 
   if (loading) {
     return (
-      <>
-        {workspace && (
-          <>
-            <WorkspaceHeader workspace={workspace} />
-            <SessionTabs sessions={workspace.sessions || []} workspace={workspace} />
-          </>
-        )}
-        <div className="diff-page">
-          <div className="loading-state flex-1">
-            <div className="spinner" />
-            <span>Loading preview...</span>
-          </div>
+      <div className="diff-page">
+        <div className="loading-state flex-1">
+          <div className="spinner" />
+          <span>Loading preview...</span>
         </div>
-      </>
+      </div>
     );
   }
 
   if (error) {
     return (
-      <>
-        {workspace && (
-          <>
-            <WorkspaceHeader workspace={workspace} />
-            <SessionTabs sessions={workspace.sessions || []} workspace={workspace} />
-          </>
-        )}
-        <div className="diff-page">
-          <div className="empty-state flex-1">
-            <div className="empty-state__icon">!</div>
-            <h3 className="empty-state__title">Failed to load preview</h3>
-            <p className="empty-state__description">{error}</p>
-            <Link to={`/diff/${workspaceId}`} className="btn btn--primary">
-              Back to Diff
-            </Link>
-          </div>
+      <div className="diff-page">
+        <div className="empty-state flex-1">
+          <div className="empty-state__icon">!</div>
+          <h3 className="empty-state__title">Failed to load preview</h3>
+          <p className="empty-state__description">{error}</p>
+          <Link to={`/diff/${workspaceId}`} className="btn btn--primary">
+            Back to Diff
+          </Link>
         </div>
-      </>
+      </div>
     );
   }
 
   return (
-    <>
-      {workspace && (
-        <>
-          <WorkspaceHeader workspace={workspace} />
-          <SessionTabs sessions={workspace.sessions || []} workspace={workspace} />
-        </>
-      )}
-      <div className="diff-page">
-        <div className="diff-content diff-content--standalone">
-          <div className="diff-content__header">
-            <h2 className="diff-content__title">
-              {decodedFilepath}
-              <CopyButton
-                text={decodedFilepath}
-                label="path"
-                className="copy-field__btn"
-                testId="copy-path-btn"
-              />
-              {openSvgUrl && (
-                <Tooltip content="Open rendered SVG in new tab">
-                  <a
-                    className="copy-field__btn"
-                    data-testid="open-mermaid-svg"
-                    aria-label="Open rendered SVG in new tab"
-                    href={openSvgUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    {ExternalLinkIcon}
-                  </a>
-                </Tooltip>
-              )}
-              <Tooltip content="Download Mermaid file">
+    <div className="diff-page">
+      <div className="diff-content diff-content--standalone">
+        <div className="diff-content__header">
+          <h2 className="diff-content__title">
+            {decodedFilepath}
+            <CopyButton
+              text={decodedFilepath}
+              label="path"
+              className="copy-field__btn"
+              testId="copy-path-btn"
+            />
+            {openSvgUrl && (
+              <Tooltip content="Open rendered SVG in new tab">
                 <a
                   className="copy-field__btn"
-                  data-testid="download-mermaid"
-                  aria-label="Download Mermaid file"
-                  href={workspaceId ? getWorkspaceFileUrl(workspaceId, decodedFilepath) : '#'}
-                  download={decodedFilepath.split('/').pop() || 'diagram.mmd'}
+                  data-testid="open-mermaid-svg"
+                  aria-label="Open rendered SVG in new tab"
+                  href={openSvgUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
                 >
-                  {DownloadIcon}
+                  {ExternalLinkIcon}
                 </a>
               </Tooltip>
-            </h2>
-            <div className="button-group diff-mermaid-controls" aria-label="Diagram zoom controls">
-              <button
-                className="btn btn--sm btn--secondary"
-                type="button"
-                aria-label="Zoom out"
-                title="Zoom out"
-                disabled={zoom <= MIN_ZOOM}
-                onClick={() => adjustDiagramZoom(-ZOOM_STEP)}
-              >
-                −
-              </button>
-              <output className="diff-mermaid-zoom" aria-live="polite">
-                {Math.round(zoom * 100)}%
-              </output>
-              <button
-                className="btn btn--sm btn--secondary"
-                type="button"
-                aria-label="Zoom in"
-                title="Zoom in"
-                disabled={zoom >= MAX_ZOOM}
-                onClick={() => adjustDiagramZoom(ZOOM_STEP)}
-              >
-                +
-              </button>
-              <button
-                className="btn btn--sm btn--secondary"
-                type="button"
-                title="Fit diagram"
-                onClick={fitDiagram}
-              >
-                Fit
-              </button>
-            </div>
-          </div>
-          <div
-            ref={viewportRef}
-            className={`diff-viewer-wrapper diff-mermaid-viewport${zoom > 1 ? ' diff-mermaid-viewport--pannable' : ''}${isPanning ? ' diff-mermaid-viewport--panning' : ''}`}
-            data-testid="mermaid-viewport"
-            title="Ctrl/Cmd + scroll to zoom; drag to pan; double-click to fit"
-            onWheel={handleWheel}
-            onDoubleClick={fitDiagram}
-            onPointerDown={handlePointerDown}
-            onPointerMove={handlePointerMove}
-            onPointerUp={stopPanning}
-            onPointerCancel={stopPanning}
-            onScroll={handleScroll}
-          >
-            {renderError ? (
-              <div className="empty-state">
-                <div className="empty-state__icon">!</div>
-                <h3 className="empty-state__title">Failed to render diagram</h3>
-                <p className="empty-state__description">{renderError}</p>
-              </div>
-            ) : renderedSvg ? (
-              <div
-                className="diff-mermaid-frame"
-                data-testid="mermaid-diagram"
-                style={{ width: `${zoom * 100}%` }}
-                dangerouslySetInnerHTML={{ __html: renderedSvg }}
-              />
-            ) : (
-              <div className="loading-state flex-1">
-                <div className="spinner" />
-                <span>Rendering diagram...</span>
-              </div>
             )}
+            <Tooltip content="Download Mermaid file">
+              <a
+                className="copy-field__btn"
+                data-testid="download-mermaid"
+                aria-label="Download Mermaid file"
+                href={workspaceId ? getWorkspaceFileUrl(workspaceId, decodedFilepath) : '#'}
+                download={decodedFilepath.split('/').pop() || 'diagram.mmd'}
+              >
+                {DownloadIcon}
+              </a>
+            </Tooltip>
+          </h2>
+          <div className="button-group diff-mermaid-controls" aria-label="Diagram zoom controls">
+            <button
+              className="btn btn--sm btn--secondary"
+              type="button"
+              aria-label="Zoom out"
+              title="Zoom out"
+              disabled={zoom <= MIN_ZOOM}
+              onClick={() => adjustDiagramZoom(-ZOOM_STEP)}
+            >
+              −
+            </button>
+            <output className="diff-mermaid-zoom" aria-live="polite">
+              {Math.round(zoom * 100)}%
+            </output>
+            <button
+              className="btn btn--sm btn--secondary"
+              type="button"
+              aria-label="Zoom in"
+              title="Zoom in"
+              disabled={zoom >= MAX_ZOOM}
+              onClick={() => adjustDiagramZoom(ZOOM_STEP)}
+            >
+              +
+            </button>
+            <button
+              className="btn btn--sm btn--secondary"
+              type="button"
+              title="Fit diagram"
+              onClick={fitDiagram}
+            >
+              Fit
+            </button>
           </div>
         </div>
+        <div
+          ref={viewportRef}
+          className={`diff-viewer-wrapper diff-mermaid-viewport${zoom > 1 ? ' diff-mermaid-viewport--pannable' : ''}${isPanning ? ' diff-mermaid-viewport--panning' : ''}`}
+          data-testid="mermaid-viewport"
+          title="Ctrl/Cmd + scroll to zoom; drag to pan; double-click to fit"
+          onWheel={handleWheel}
+          onDoubleClick={fitDiagram}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={stopPanning}
+          onPointerCancel={stopPanning}
+          onScroll={handleScroll}
+        >
+          {renderError ? (
+            <div className="empty-state">
+              <div className="empty-state__icon">!</div>
+              <h3 className="empty-state__title">Failed to render diagram</h3>
+              <p className="empty-state__description">{renderError}</p>
+            </div>
+          ) : renderedSvg ? (
+            <div
+              className="diff-mermaid-frame"
+              data-testid="mermaid-diagram"
+              style={{ width: `${zoom * 100}%` }}
+              dangerouslySetInnerHTML={{ __html: renderedSvg }}
+            />
+          ) : (
+            <div className="loading-state flex-1">
+              <div className="spinner" />
+              <span>Rendering diagram...</span>
+            </div>
+          )}
+        </div>
       </div>
-    </>
+    </div>
   );
 }

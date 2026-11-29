@@ -5,8 +5,6 @@ import { getCommitDetail, getDiffFile, getErrorMessage } from '../lib/api';
 import useTheme from '../hooks/useTheme';
 import { useSessions } from '../contexts/SessionsContext';
 import useSidebarLayout from '../hooks/useSidebarLayout';
-import WorkspaceHeader from '../components/WorkspaceHeader';
-import SessionTabs from '../components/SessionTabs';
 import { formatRelativeTime, splitPath } from '../lib/utils';
 import type { CommitDetailResponse, DiffFileContentResponse } from '../lib/types';
 
@@ -134,206 +132,180 @@ export default function CommitDetailPage() {
 
   if (error) {
     return (
-      <>
-        {workspace && (
-          <>
-            <WorkspaceHeader workspace={workspace} />
-            <SessionTabs sessions={workspace.sessions || []} workspace={workspace} />
-          </>
-        )}
-        <div className="empty-state">
-          <div className="empty-state__icon">!!!</div>
-          <h3 className="empty-state__title">Failed to load commit</h3>
-          <p className="empty-state__description">{error}</p>
-          <Link to={`/commits/${workspaceId}`} className="btn btn--primary">
-            Back to Graph
-          </Link>
-        </div>
-      </>
+      <div className="empty-state">
+        <div className="empty-state__icon">!!!</div>
+        <h3 className="empty-state__title">Failed to load commit</h3>
+        <p className="empty-state__description">{error}</p>
+        <Link to={`/commits/${workspaceId}`} className="btn btn--primary">
+          Back to Graph
+        </Link>
+      </div>
     );
   }
 
   if (loading) {
     return (
-      <>
-        {workspace && (
-          <>
-            <WorkspaceHeader workspace={workspace} />
-            <SessionTabs sessions={workspace.sessions || []} workspace={workspace} />
-          </>
-        )}
-        <div className="diff-page">
-          <div className="loading-state">
-            <div className="spinner"></div>
-            <span>Loading commit...</span>
-          </div>
+      <div className="diff-page">
+        <div className="loading-state">
+          <div className="spinner"></div>
+          <span>Loading commit...</span>
         </div>
-      </>
+      </div>
     );
   }
 
   return (
-    <>
-      {workspace && (
-        <>
-          <WorkspaceHeader workspace={workspace} />
-          <SessionTabs sessions={workspace.sessions || []} workspace={workspace} />
-        </>
-      )}
-
-      <div className="diff-page">
-        {/* Commit header */}
-        <div className="commit-header">
-          <div className="commit-header__nav">
-            <span className="commit-header__hash">Commit {commitData?.short_hash}</span>
-            {commitData?.is_merge && (
-              <span className="badge badge--neutral commit-header__merge-badge">
-                Merge commit (diff vs first parent)
-              </span>
-            )}
-          </div>
-          <div className="commit-header__meta">
-            <span className="commit-header__author">{commitData?.author_name}</span>
-            <span className="commit-header__sep">*</span>
-            <span className="commit-header__date">
-              {formatRelativeTime(commitData?.timestamp || '')}
+    <div className="diff-page">
+      {/* Commit header */}
+      <div className="commit-header">
+        <div className="commit-header__nav">
+          <span className="commit-header__hash">Commit {commitData?.short_hash}</span>
+          {commitData?.is_merge && (
+            <span className="badge badge--neutral commit-header__merge-badge">
+              Merge commit (diff vs first parent)
             </span>
+          )}
+        </div>
+        <div className="commit-header__meta">
+          <span className="commit-header__author">{commitData?.author_name}</span>
+          <span className="commit-header__sep">*</span>
+          <span className="commit-header__date">
+            {formatRelativeTime(commitData?.timestamp || '')}
+          </span>
+        </div>
+        <div className="commit-header__message">
+          <pre className="commit-header__message-text">{displayMessage}</pre>
+          {needsTruncation && (
+            <button
+              className="commit-header__expand-btn"
+              onClick={() => setMessageExpanded(!messageExpanded)}
+            >
+              {messageExpanded ? 'Show less' : `Show all ${messageLines.length} lines`}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Diff layout */}
+      {!commitData?.files || commitData.files.length === 0 ? (
+        <div className="empty-state flex-1">
+          <h3 className="empty-state__title">No files changed</h3>
+          <p className="empty-state__description">This commit has no file changes</p>
+        </div>
+      ) : (
+        <div className="diff-layout" ref={containerRef}>
+          <div
+            className={`diff-sidebar${keyboardFocus === 'left' ? ' diff-sidebar--focused' : ''}`}
+            style={{ width: `${sidebarWidth}px`, flexShrink: 0 }}
+            onClick={handleSidebarFocus}
+          >
+            <h3 className="diff-sidebar__title">
+              Changed Files ({commitData?.files?.length || 0})
+            </h3>
+            <div className="diff-file-list" data-testid="diff-file-list">
+              {commitData?.files?.map((file, index) => {
+                const path = file.new_path || file.old_path || '';
+                const { filename, directory } = splitPath(path);
+                const status = file.status || 'modified';
+                const statusIndicator =
+                  status === 'added'
+                    ? 'A'
+                    : status === 'deleted'
+                      ? 'D'
+                      : status === 'renamed'
+                        ? 'R'
+                        : status === 'copied'
+                          ? 'C'
+                          : 'M';
+                const statusClass =
+                  status === 'added'
+                    ? 'diff-file-item__status--added'
+                    : status === 'deleted'
+                      ? 'diff-file-item__status--deleted'
+                      : 'diff-file-item__status--modified';
+                return (
+                  <button
+                    key={path || index}
+                    className={`diff-file-item${selectedFileIndex === index ? ' diff-file-item--active' : ''}`}
+                    onClick={() => setSelectedFileIndex(index)}
+                    data-testid={`diff-file-${index}`}
+                  >
+                    <div className="diff-file-item__info">
+                      <span className={`diff-file-item__status ${statusClass}`}>
+                        {statusIndicator}
+                      </span>
+                      <span className="diff-file-item__name">{filename}</span>
+                      {directory && <span className="diff-file-item__dir">{directory}</span>}
+                    </div>
+                    <span className="diff-file-item__stats">
+                      {file.lines_added > 0 && (
+                        <span className="text-success">+{file.lines_added}</span>
+                      )}
+                      {file.lines_removed > 0 && (
+                        <span className="text-error">-{file.lines_removed}</span>
+                      )}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="diff-sidebar__help">j/k navigate . switch</div>
           </div>
-          <div className="commit-header__message">
-            <pre className="commit-header__message-text">{displayMessage}</pre>
-            {needsTruncation && (
-              <button
-                className="commit-header__expand-btn"
-                onClick={() => setMessageExpanded(!messageExpanded)}
-              >
-                {messageExpanded ? 'Show less' : `Show all ${messageLines.length} lines`}
-              </button>
+
+          <div
+            className={`diff-resizer${isResizing ? ' diff-resizer--active' : ''}`}
+            onMouseDown={handleMouseDown}
+          />
+
+          <div
+            className={`diff-content${keyboardFocus === 'right' ? ' diff-content--focused' : ''}`}
+            data-testid="diff-viewer"
+            onClick={handleContentFocus}
+          >
+            {selectedFile && (
+              <>
+                <div className="diff-content__header">
+                  <h2 className="diff-content__title">
+                    {selectedFile.new_path || selectedFile.old_path}
+                  </h2>
+                  <span
+                    className={`badge badge--${selectedFile.status === 'added' ? 'success' : selectedFile.status === 'deleted' ? 'danger' : 'neutral'}`}
+                  >
+                    {selectedFile.status}
+                  </span>
+                </div>
+                <div className="diff-viewer-wrapper" ref={contentRef}>
+                  {selectedFile.is_binary ? (
+                    <div className="diff-binary-notice">Binary file not shown</div>
+                  ) : !selectedContentState || selectedContentState.status === 'loading' ? (
+                    <div className="loading-state">
+                      <div className="spinner"></div>
+                      <span>
+                        Loading{' '}
+                        {splitPath(selectedFile.new_path || selectedFile.old_path || '').filename}…
+                      </span>
+                    </div>
+                  ) : selectedContentState.status === 'error' ? (
+                    <div className="diff-binary-notice">{selectedContentState.message}</div>
+                  ) : (
+                    <ReactDiffViewer
+                      oldValue={selectedContentState.content.old_content || ''}
+                      newValue={selectedContentState.content.new_content || ''}
+                      splitView={false}
+                      useDarkTheme={theme === 'dark'}
+                      hideLineNumbers={false}
+                      showDiffOnly={true}
+                      compareMethod={DiffMethod.DIFF_TRIMMED_LINES}
+                      disableWordDiff={true}
+                      extraLinesSurroundingDiff={3}
+                    />
+                  )}
+                </div>
+              </>
             )}
           </div>
         </div>
-
-        {/* Diff layout */}
-        {!commitData?.files || commitData.files.length === 0 ? (
-          <div className="empty-state flex-1">
-            <h3 className="empty-state__title">No files changed</h3>
-            <p className="empty-state__description">This commit has no file changes</p>
-          </div>
-        ) : (
-          <div className="diff-layout" ref={containerRef}>
-            <div
-              className={`diff-sidebar${keyboardFocus === 'left' ? ' diff-sidebar--focused' : ''}`}
-              style={{ width: `${sidebarWidth}px`, flexShrink: 0 }}
-              onClick={handleSidebarFocus}
-            >
-              <h3 className="diff-sidebar__title">
-                Changed Files ({commitData?.files?.length || 0})
-              </h3>
-              <div className="diff-file-list" data-testid="diff-file-list">
-                {commitData?.files?.map((file, index) => {
-                  const path = file.new_path || file.old_path || '';
-                  const { filename, directory } = splitPath(path);
-                  const status = file.status || 'modified';
-                  const statusIndicator =
-                    status === 'added'
-                      ? 'A'
-                      : status === 'deleted'
-                        ? 'D'
-                        : status === 'renamed'
-                          ? 'R'
-                          : status === 'copied'
-                            ? 'C'
-                            : 'M';
-                  const statusClass =
-                    status === 'added'
-                      ? 'diff-file-item__status--added'
-                      : status === 'deleted'
-                        ? 'diff-file-item__status--deleted'
-                        : 'diff-file-item__status--modified';
-                  return (
-                    <button
-                      key={path || index}
-                      className={`diff-file-item${selectedFileIndex === index ? ' diff-file-item--active' : ''}`}
-                      onClick={() => setSelectedFileIndex(index)}
-                      data-testid={`diff-file-${index}`}
-                    >
-                      <div className="diff-file-item__info">
-                        <span className={`diff-file-item__status ${statusClass}`}>
-                          {statusIndicator}
-                        </span>
-                        <span className="diff-file-item__name">{filename}</span>
-                        {directory && <span className="diff-file-item__dir">{directory}</span>}
-                      </div>
-                      <span className="diff-file-item__stats">
-                        {file.lines_added > 0 && (
-                          <span className="text-success">+{file.lines_added}</span>
-                        )}
-                        {file.lines_removed > 0 && (
-                          <span className="text-error">-{file.lines_removed}</span>
-                        )}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-              <div className="diff-sidebar__help">j/k navigate . switch</div>
-            </div>
-
-            <div
-              className={`diff-resizer${isResizing ? ' diff-resizer--active' : ''}`}
-              onMouseDown={handleMouseDown}
-            />
-
-            <div
-              className={`diff-content${keyboardFocus === 'right' ? ' diff-content--focused' : ''}`}
-              data-testid="diff-viewer"
-              onClick={handleContentFocus}
-            >
-              {selectedFile && (
-                <>
-                  <div className="diff-content__header">
-                    <h2 className="diff-content__title">
-                      {selectedFile.new_path || selectedFile.old_path}
-                    </h2>
-                    <span
-                      className={`badge badge--${selectedFile.status === 'added' ? 'success' : selectedFile.status === 'deleted' ? 'danger' : 'neutral'}`}
-                    >
-                      {selectedFile.status}
-                    </span>
-                  </div>
-                  <div className="diff-viewer-wrapper" ref={contentRef}>
-                    {selectedFile.is_binary ? (
-                      <div className="diff-binary-notice">Binary file not shown</div>
-                    ) : !selectedContentState || selectedContentState.status === 'loading' ? (
-                      <div className="loading-state">
-                        <div className="spinner"></div>
-                        <span>
-                          Loading{' '}
-                          {splitPath(selectedFile.new_path || selectedFile.old_path || '').filename}
-                          …
-                        </span>
-                      </div>
-                    ) : selectedContentState.status === 'error' ? (
-                      <div className="diff-binary-notice">{selectedContentState.message}</div>
-                    ) : (
-                      <ReactDiffViewer
-                        oldValue={selectedContentState.content.old_content || ''}
-                        newValue={selectedContentState.content.new_content || ''}
-                        splitView={false}
-                        useDarkTheme={theme === 'dark'}
-                        hideLineNumbers={false}
-                        showDiffOnly={true}
-                        compareMethod={DiffMethod.DIFF_TRIMMED_LINES}
-                        disableWordDiff={true}
-                        extraLinesSurroundingDiff={3}
-                      />
-                    )}
-                  </div>
-                </>
-              )}
-            </div>
-          </div>
-        )}
-      </div>
-    </>
+      )}
+    </div>
   );
 }

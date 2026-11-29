@@ -1,8 +1,6 @@
 import { useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router';
 import { useSessions } from '../contexts/SessionsContext';
-import WorkspaceHeader from '../components/WorkspaceHeader';
-import SessionTabs from '../components/SessionTabs';
 import LinearSyncResolveConflictProgress from '../components/LinearSyncResolveConflictProgress';
 
 export default function LinearSyncResolveConflictPage() {
@@ -33,22 +31,18 @@ export default function LinearSyncResolveConflictPage() {
   }
 
   return (
-    <>
-      <WorkspaceHeader workspace={workspace} />
-      <SessionTabs sessions={workspace.sessions || []} workspace={workspace} />
-      <div className="spawn-content">
-        {resolveConflict ? (
-          <LinearSyncResolveConflictProgress
-            workspaceId={workspaceId}
-            resolveConflict={resolveConflict}
-            displayHash={displayHash}
-          />
-        ) : (
-          <div className="loading-state">
-            <span>Conflict record unavailable.</span>
-          </div>
-        )}
-      </div>
-    </>
+    <div className="spawn-content">
+      {resolveConflict ? (
+        <LinearSyncResolveConflictProgress
+          workspaceId={workspaceId}
+          resolveConflict={resolveConflict}
+          displayHash={displayHash}
+        />
+      ) : (
+        <div className="loading-state">
+          <span>Conflict record unavailable.</span>
+        </div>
+      )}
+    </div>
   );
 }

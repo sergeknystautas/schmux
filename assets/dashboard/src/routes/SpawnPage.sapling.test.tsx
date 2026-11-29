@@ -91,12 +91,6 @@ vi.mock('../lib/navigation', () => ({
 }));
 
 // Stub child components that are complex and irrelevant to the sapling flow.
-vi.mock('../components/WorkspaceHeader', () => ({
-  default: () => <div data-testid="workspace-header" />,
-}));
-vi.mock('../components/SessionTabs', () => ({
-  default: () => <div data-testid="session-tabs" />,
-}));
 vi.mock('../components/PromptTextarea', () => ({
   default: (props: {
     value: string;

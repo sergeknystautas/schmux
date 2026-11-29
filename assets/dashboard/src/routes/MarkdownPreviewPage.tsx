@@ -3,8 +3,6 @@ import type { ReactNode } from 'react';
 import { useParams, Link, useNavigate, useLocation } from 'react-router';
 import { getFileContent, getWorkspaceFileUrl, getErrorMessage } from '../lib/api';
 import { useSessions } from '../contexts/SessionsContext';
-import WorkspaceHeader from '../components/WorkspaceHeader';
-import SessionTabs from '../components/SessionTabs';
 import Tooltip from '../components/Tooltip';
 import CopyButton from '../components/CopyButton';
 import { DownloadIcon } from '../components/Icons';
@@ -46,55 +44,43 @@ function Frame({
   status?: { text: string; error: boolean };
   children: ReactNode;
 }) {
-  const { workspaces } = useSessions();
-  const workspace = workspaces?.find((ws) => ws.id === workspaceId);
   return (
-    <>
-      {workspace && (
-        <>
-          <WorkspaceHeader workspace={workspace} />
-          <SessionTabs sessions={workspace.sessions || []} workspace={workspace} />
-        </>
-      )}
-      <div className="diff-page">
-        <div className={`diff-content diff-content--standalone ${styles.content}`}>
-          <div className="diff-content__header">
-            <h2 className="diff-content__title">
-              {filePath}
-              <CopyButton
-                text={filePath}
-                label="path"
+    <div className="diff-page">
+      <div className={`diff-content diff-content--standalone ${styles.content}`}>
+        <div className="diff-content__header">
+          <h2 className="diff-content__title">
+            {filePath}
+            <CopyButton
+              text={filePath}
+              label="path"
+              className="copy-field__btn"
+              testId="copy-path-btn"
+            />
+            <Tooltip content="Download Markdown file">
+              <a
                 className="copy-field__btn"
-                testId="copy-path-btn"
-              />
-              <Tooltip content="Download Markdown file">
-                <a
-                  className="copy-field__btn"
-                  data-testid="download-markdown"
-                  aria-label="Download Markdown file"
-                  href={getWorkspaceFileUrl(workspaceId, filePath)}
-                  download={filePath.split('/').pop() || 'file.md'}
-                >
-                  {DownloadIcon}
-                </a>
-              </Tooltip>
-              {status && (
-                <span
-                  className={
-                    status.error ? `${styles.status} ${styles.statusError}` : styles.status
-                  }
-                  data-testid="markdown-status"
-                  role="status"
-                >
-                  {status.text}
-                </span>
-              )}
-            </h2>
-          </div>
-          {children}
+                data-testid="download-markdown"
+                aria-label="Download Markdown file"
+                href={getWorkspaceFileUrl(workspaceId, filePath)}
+                download={filePath.split('/').pop() || 'file.md'}
+              >
+                {DownloadIcon}
+              </a>
+            </Tooltip>
+            {status && (
+              <span
+                className={status.error ? `${styles.status} ${styles.statusError}` : styles.status}
+                data-testid="markdown-status"
+                role="status"
+              >
+                {status.text}
+              </span>
+            )}
+          </h2>
         </div>
+        {children}
       </div>
-    </>
+    </div>
   );
 }
 

@@ -40,14 +40,6 @@ vi.mock('../contexts/SessionsContext', () => ({
   }),
 }));
 
-vi.mock('../components/WorkspaceHeader', () => ({
-  default: () => <div data-testid="workspace-header" />,
-}));
-
-vi.mock('../components/SessionTabs', () => ({
-  default: () => <div data-testid="session-tabs" />,
-}));
-
 import mermaid from 'mermaid';
 import { getFileContent } from '../lib/api';
 

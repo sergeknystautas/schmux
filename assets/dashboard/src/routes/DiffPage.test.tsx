@@ -54,14 +54,6 @@ vi.mock('../lib/navigation', () => ({
   usePendingNavigation: () => ({ setPendingNavigation: vi.fn() }),
 }));
 
-vi.mock('../components/WorkspaceHeader', () => ({
-  default: () => <div data-testid="workspace-header" />,
-}));
-
-vi.mock('../components/SessionTabs', () => ({
-  default: () => <div data-testid="session-tabs" />,
-}));
-
 import { createTab, getDiff, getDiffFile } from '../lib/api';
 const mockCreateTab = vi.mocked(createTab);
 const mockGetDiff = vi.mocked(getDiff);

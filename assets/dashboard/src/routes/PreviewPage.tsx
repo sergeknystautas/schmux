@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useNavigate, useParams } from 'react-router';
-import WorkspaceHeader from '../components/WorkspaceHeader';
-import SessionTabs from '../components/SessionTabs';
 import Tooltip from '../components/Tooltip';
 import { useSessions } from '../contexts/SessionsContext';
 import {
@@ -89,55 +87,51 @@ export default function PreviewPage() {
   }
 
   return (
-    <>
-      <WorkspaceHeader workspace={workspace} />
-      <SessionTabs sessions={workspace.sessions || []} workspace={workspace} />
-      <div className="preview-page">
-        <div className="preview-page__toolbar">
-          <Tooltip content="Go back">
-            <button onClick={handleBack} className="btn btn--icon">
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-              >
-                <polyline points="15 18 9 12 15 6"></polyline>
-              </svg>
-            </button>
+    <div className="preview-page">
+      <div className="preview-page__toolbar">
+        <Tooltip content="Go back">
+          <button onClick={handleBack} className="btn btn--icon">
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+            >
+              <polyline points="15 18 9 12 15 6"></polyline>
+            </svg>
+          </button>
+        </Tooltip>
+        <Tooltip content="Refresh">
+          <button onClick={handleRefresh} className="btn btn--icon">
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+            >
+              <polyline points="23 4 23 10 17 10"></polyline>
+              <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+            </svg>
+          </button>
+        </Tooltip>
+        {previewUrl && (
+          <Tooltip content="Open in new tab">
+            <a
+              className="preview-page__url"
+              href={previewUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {previewUrl}
+            </a>
           </Tooltip>
-          <Tooltip content="Refresh">
-            <button onClick={handleRefresh} className="btn btn--icon">
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-              >
-                <polyline points="23 4 23 10 17 10"></polyline>
-                <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
-              </svg>
-            </button>
-          </Tooltip>
-          {previewUrl && (
-            <Tooltip content="Open in new tab">
-              <a
-                className="preview-page__url"
-                href={previewUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                {previewUrl}
-              </a>
-            </Tooltip>
-          )}
-        </div>
-        <div ref={mountRef} className="preview-page__viewport" />
+        )}
       </div>
-    </>
+      <div ref={mountRef} className="preview-page__viewport" />
+    </div>
   );
 }

@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { Routes, Route, useLocation } from 'react-router';
 import AppShell from './components/AppShell';
+import WorkspaceView from './components/WorkspaceView';
 import FeatureRoute from './components/FeatureRoute';
 import ToastProvider from './components/ToastProvider';
 import ModalProvider from './components/ModalProvider';
@@ -15,6 +16,7 @@ import { CurationProvider } from './contexts/CurationContext';
 import { AuthProvider } from './contexts/AuthContext';
 import AuthGateBoundary from './components/AuthGateBoundary';
 import { useLocationKeyTracker } from './lib/navigation';
+import { WORKSPACE_ROUTES } from './lib/workspaceRoutes';
 
 // Eager: primary views that users hit immediately
 import HomePage from './routes/HomePage';
@@ -74,41 +76,49 @@ export default function App() {
                               <Routes>
                                 <Route element={<AppShell />}>
                                   <Route path="/" element={<HomePage />} />
-                                  <Route path="/sessions/:sessionId" element={<SessionPage />} />
-                                  <Route
-                                    path="/diff/:workspaceId/img/:filepath"
-                                    element={<ImagePreviewPage />}
-                                  />
-                                  <Route
-                                    path="/diff/:workspaceId/md/:filepath"
-                                    element={<MarkdownPreviewPage />}
-                                  />
-                                  <Route
-                                    path="/diff/:workspaceId/mmd/:filepath"
-                                    element={<MermaidPreviewPage />}
-                                  />
-                                  <Route
-                                    path="/diff/:workspaceId/html/:filepath"
-                                    element={<HtmlPreviewPage />}
-                                  />
-                                  <Route path="/diff/:workspaceId" element={<DiffPage />} />
-                                  <Route
-                                    path="/preview/:workspaceId/:previewId"
-                                    element={<PreviewPage />}
-                                  />
-                                  <Route
-                                    path="/commits/:workspaceId"
-                                    element={<CommitGraphPage />}
-                                  />
-                                  <Route
-                                    path="/commits/:workspaceId/:commitHash"
-                                    element={<CommitDetailPage />}
-                                  />
-                                  <Route
-                                    path="/resolve-conflict/:workspaceId/:tabId"
-                                    element={<LinearSyncResolveConflictPage />}
-                                  />
-                                  <Route path="/spawn" element={<SpawnPage key={location.key} />} />
+                                  <Route element={<WorkspaceView />}>
+                                    <Route
+                                      path={WORKSPACE_ROUTES.session}
+                                      element={<SessionPage />}
+                                    />
+                                    <Route
+                                      path={WORKSPACE_ROUTES.imagePreview}
+                                      element={<ImagePreviewPage />}
+                                    />
+                                    <Route
+                                      path={WORKSPACE_ROUTES.markdownPreview}
+                                      element={<MarkdownPreviewPage />}
+                                    />
+                                    <Route
+                                      path={WORKSPACE_ROUTES.mermaidPreview}
+                                      element={<MermaidPreviewPage />}
+                                    />
+                                    <Route
+                                      path={WORKSPACE_ROUTES.htmlPreview}
+                                      element={<HtmlPreviewPage />}
+                                    />
+                                    <Route path={WORKSPACE_ROUTES.diff} element={<DiffPage />} />
+                                    <Route
+                                      path={WORKSPACE_ROUTES.preview}
+                                      element={<PreviewPage />}
+                                    />
+                                    <Route
+                                      path={WORKSPACE_ROUTES.commitGraph}
+                                      element={<CommitGraphPage />}
+                                    />
+                                    <Route
+                                      path={WORKSPACE_ROUTES.commitDetail}
+                                      element={<CommitDetailPage />}
+                                    />
+                                    <Route
+                                      path={WORKSPACE_ROUTES.resolveConflict}
+                                      element={<LinearSyncResolveConflictPage />}
+                                    />
+                                    <Route
+                                      path={WORKSPACE_ROUTES.spawn}
+                                      element={<SpawnPage key={location.key} />}
+                                    />
+                                  </Route>
                                   <Route path="/tips" element={<TipsPage />} />
                                   <Route path="/config" element={<ConfigPage />} />
                                   <Route path="/logs" element={<LogsPage />} />

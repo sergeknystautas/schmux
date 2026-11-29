@@ -90,6 +90,8 @@ Watch terminal output and manage a session. A session spawned with `kind: "chat"
 
 **Terminal resizing:** The terminal viewport automatically adjusts its dimensions when the browser window is resized, maintaining proper aspect ratio and content layout.
 
+**Workspace navigation:** Every workspace page (session, diff and file previews, web previews, commit graph and detail, conflict resolution, and the spawn form for a known workspace) renders inside one shared workspace view. Navigating to a workspace page shows the destination's workspace header and selected tab first; the tab's content fills in afterwards, even while the page's code, chat history, or diff data is still loading. Global pages and the spawn form without a workspace have no header or tab bar. The pastebin sends to the session that is open, and to nothing while the session you just chose is still loading.
+
 **Workspace header:**
 
 - Workspace info, branch (clickable when remote exists), ahead/behind counts

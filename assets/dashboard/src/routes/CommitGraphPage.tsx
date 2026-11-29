@@ -1,8 +1,6 @@
 import { useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router';
 import { useSessions } from '../contexts/SessionsContext';
-import WorkspaceHeader from '../components/WorkspaceHeader';
-import SessionTabs from '../components/SessionTabs';
 import CommitHistoryDAG from '../components/CommitHistoryDAG';
 import GitHubConnectBanner from '../components/GitHubConnectBanner';
 
@@ -28,8 +26,6 @@ export default function CommitGraphPage() {
 
   return (
     <>
-      <WorkspaceHeader workspace={workspace} />
-      <SessionTabs sessions={workspace.sessions || []} workspace={workspace} />
       {workspace.repo?.startsWith('local:') && <GitHubConnectBanner workspaceId={workspaceId} />}
       <CommitHistoryDAG workspaceId={workspaceId} />
     </>

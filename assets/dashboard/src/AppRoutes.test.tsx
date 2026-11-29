@@ -1,8 +1,30 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Outlet } from 'react-router';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter, Outlet, useNavigate } from 'react-router';
 import type { Features } from './lib/types.generated';
+import type { WorkspaceResponse } from './lib/types';
+
+// The snapshot the mocked SessionsContext serves. Tests that need workspaces
+// replace `current`; every other test sees an empty dashboard.
+const sessionsState = vi.hoisted(() => ({
+  current: {
+    workspaces: [] as unknown[],
+    sessionsById: {} as Record<string, unknown>,
+    loading: false,
+    connected: true,
+    waitForSession: () => Promise.resolve(true),
+  },
+}));
+
+// Holds the lazy DiffPage module until the test releases it.
+const diffModule = vi.hoisted(() => {
+  let release: () => void = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { gate, release: () => release() };
+});
 
 // Mutable mock for FeaturesContext so each test can flip individual flags.
 const mockFeatures: Features = {
@@ -35,7 +57,10 @@ vi.mock('./contexts/ConfigContext', () => ({
 }));
 vi.mock('./contexts/SessionsContext', () => ({
   SessionsProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-  useSessions: () => ({ workspaces: [], sessionsById: {}, loading: false, connected: true }),
+  useSessions: () => sessionsState.current,
+}));
+vi.mock('./contexts/SyncContext', () => ({
+  useSyncState: () => ({ workspaceLockStates: {}, linearSyncResolveConflictStates: {} }),
 }));
 vi.mock('./contexts/ViewedSessionsContext', () => ({
   ViewedSessionsProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
@@ -45,12 +70,27 @@ vi.mock('./contexts/CurationContext', () => ({
 }));
 vi.mock('./contexts/KeyboardContext', () => ({
   default: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  useKeyboardMode: () => ({
+    setContext: vi.fn(),
+    clearContext: vi.fn(),
+    registerAction: vi.fn(),
+    unregisterAction: vi.fn(),
+  }),
 }));
 vi.mock('./components/ToastProvider', () => ({
   default: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  useToast: () => ({ success: vi.fn(), error: vi.fn() }),
 }));
 vi.mock('./components/ModalProvider', () => ({
   default: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  useModal: () => ({ alert: vi.fn(), confirm: vi.fn() }),
+}));
+// The header's own behavior has its own tests; here it only has to show which
+// workspace the layout resolved.
+vi.mock('./components/WorkspaceHeader', () => ({
+  default: ({ workspace }: { workspace: { id: string } }) => (
+    <div data-testid="workspace-header">{workspace.id}</div>
+  ),
 }));
 vi.mock('./components/KeyboardHelpModal', () => ({
   default: ({ children }: { children: React.ReactNode }) => <>{children}</>,
@@ -85,7 +125,10 @@ vi.mock('./routes/SessionDetailPage', () => stubPage('session-detail'));
 vi.mock('./routes/SpawnPage', () => stubPage('spawn'));
 vi.mock('./routes/TipsPage', () => stubPage('tips'));
 vi.mock('./routes/ConfigPage', () => stubPage('config'));
-vi.mock('./routes/DiffPage', () => stubPage('diff'));
+vi.mock('./routes/DiffPage', async () => {
+  await diffModule.gate;
+  return stubPage('diff');
+});
 vi.mock('./routes/MarkdownPreviewPage', () => stubPage('md-preview'));
 vi.mock('./routes/MermaidPreviewPage', () => stubPage('mmd-preview'));
 vi.mock('./routes/ImagePreviewPage', () => stubPage('img-preview'));
@@ -192,5 +235,85 @@ describe('Unguarded routes', () => {
     await waitFor(() => {
       expect(screen.getByTestId('page-mmd-preview')).toBeInTheDocument();
     });
+  });
+});
+
+function makeWorkspace(id: string, sessionId: string): WorkspaceResponse {
+  return {
+    id,
+    repo: 'git@github.com:test/repo.git',
+    repo_name: 'test-repo',
+    branch: `branch-${id}`,
+    path: `/tmp/${id}`,
+    session_count: 1,
+    sessions: [
+      {
+        id: sessionId,
+        target: 'claude',
+        branch: `branch-${id}`,
+        created_at: '2026-01-01T00:00:00Z',
+        running: true,
+        attach_cmd: `tmux attach -t ${sessionId}`,
+      },
+    ],
+    tabs: [
+      {
+        id: `diff-${id}`,
+        kind: 'diff',
+        label: 'Diff',
+        route: `/diff/${id}`,
+        closable: false,
+        created_at: '2026-01-01T00:00:00Z',
+      },
+    ],
+    ahead: 0,
+    behind: 0,
+    lines_added: 0,
+    lines_removed: 0,
+    files_changed: 3,
+  };
+}
+
+describe('Workspace navigation feedback', () => {
+  it('shows the destination workspace and active tab before a suspended tab resolves', async () => {
+    const workspaces = [makeWorkspace('ws-a', 'sess-a'), makeWorkspace('ws-b', 'sess-b')];
+    sessionsState.current = {
+      ...sessionsState.current,
+      workspaces,
+      sessionsById: Object.fromEntries(
+        workspaces.flatMap((ws) => ws.sessions.map((s) => [s.id, { ...s, workspace_id: ws.id }]))
+      ),
+    };
+
+    let navigate: ReturnType<typeof useNavigate> = () => {};
+    function CaptureNavigate() {
+      navigate = useNavigate();
+      return null;
+    }
+    render(
+      <MemoryRouter initialEntries={['/sessions/sess-a']}>
+        <CaptureNavigate />
+        <App />
+      </MemoryRouter>
+    );
+    await screen.findByTestId('page-session-detail');
+    expect(screen.getByTestId('workspace-header')).toHaveTextContent('ws-a');
+
+    // Switch to the other workspace's diff tab while its module is still loading.
+    await act(async () => {
+      void navigate('/diff/ws-b');
+    });
+
+    expect(screen.getByTestId('workspace-header')).toHaveTextContent('ws-b');
+    expect(document.querySelector('.session-tab--active')).toHaveTextContent('3 files changed');
+    expect(screen.queryByTestId('page-session-detail')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('page-diff')).not.toBeInTheDocument();
+
+    await act(async () => {
+      diffModule.release();
+    });
+    expect(await screen.findByTestId('page-diff')).toBeInTheDocument();
+    expect(screen.getByTestId('workspace-header')).toHaveTextContent('ws-b');
+    expect(document.querySelector('.session-tab--active')).toHaveTextContent('3 files changed');
   });
 });

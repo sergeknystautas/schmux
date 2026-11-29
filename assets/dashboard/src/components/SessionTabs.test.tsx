@@ -483,7 +483,7 @@ describe('SessionTabs', () => {
         pastebin: ['repo one', 'repo two'],
       });
 
-      await renderTabs(sessions, workspace, { currentSessionId: 's1' });
+      await renderTabs(sessions, workspace, { currentSessionId: 's1', onPaste: vi.fn() });
       await openPastebinMenu();
 
       expect(menuItems()).toEqual(['global one', 'global two', 'repo one', 'repo two']);
@@ -499,7 +499,7 @@ describe('SessionTabs', () => {
         pastebin: ['shared', 'only repo'],
       });
 
-      await renderTabs(sessions, workspace, { currentSessionId: 's1' });
+      await renderTabs(sessions, workspace, { currentSessionId: 's1', onPaste: vi.fn() });
       await openPastebinMenu();
 
       expect(menuItems()).toEqual(['shared', 'only global', 'only repo']);
@@ -512,7 +512,7 @@ describe('SessionTabs', () => {
       const sessions = [makeSession('s1')];
       const workspace = makeWorkspace({ sessions }); // no pastebin field
 
-      await renderTabs(sessions, workspace, { currentSessionId: 's1' });
+      await renderTabs(sessions, workspace, { currentSessionId: 's1', onPaste: vi.fn() });
       await openPastebinMenu();
 
       expect(menuItems()).toEqual(['global one', 'global two']);

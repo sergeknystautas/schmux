@@ -30,8 +30,7 @@ import { CopyIcon } from '../components/Icons';
 import RestartSessionModal from '../components/RestartSessionModal';
 import useVersionInfo from '../hooks/useVersionInfo';
 import useLocalStorage, { SESSION_SIDEBAR_COLLAPSED_KEY } from '../hooks/useLocalStorage';
-import WorkspaceHeader from '../components/WorkspaceHeader';
-import SessionTabs from '../components/SessionTabs';
+import { useRegisterPaste } from '../hooks/useRegisterPaste';
 import { StreamMetricsPanel, type BackendStats } from '../components/StreamMetricsPanel';
 import {
   IOWorkspaceMetricsPanel,
@@ -469,6 +468,12 @@ export default function SessionDetailPage() {
     return () => clearInterval(interval);
   }, [sessionId, markAsViewed]); // Only depends on stable markAsViewed
 
+  const handlePaste = useCallback((content: string) => {
+    terminalStreamRef.current?.sendInput(content);
+    terminalStreamRef.current?.focus();
+  }, []);
+  useRegisterPaste(handlePaste);
+
   const toggleSidebar = () => {
     const wasAtBottom = terminalStreamRef.current?.isAtBottom?.(10) || false;
     setSidebarCollapsed((prev) => !prev);
@@ -687,21 +692,6 @@ export default function SessionDetailPage() {
       }}
     >
       <>
-        {currentWorkspace && (
-          <>
-            <WorkspaceHeader workspace={currentWorkspace} />
-            <SessionTabs
-              sessions={currentWorkspace.sessions || []}
-              currentSessionId={sessionId}
-              workspace={currentWorkspace}
-              onPaste={(content) => {
-                terminalStreamRef.current?.sendInput(content);
-                terminalStreamRef.current?.focus();
-              }}
-            />
-          </>
-        )}
-
         <div
           className={`session-detail${sidebarCollapsed ? ' session-detail--sidebar-collapsed' : ''}`}
         >

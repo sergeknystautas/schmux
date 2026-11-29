@@ -51,15 +51,6 @@ const { modalApi } = vi.hoisted(() => ({
 vi.mock('../components/ModalProvider', () => ({
   useModal: () => modalApi,
 }));
-// After redirect, the live session page renders WorkspaceHeader and
-// SessionTabs which depend on SyncContext (no provider in this test).
-// Stub them to keep the redirect target renderable.
-vi.mock('../components/WorkspaceHeader', () => ({
-  default: () => <div data-testid="workspace-header" />,
-}));
-vi.mock('../components/SessionTabs', () => ({
-  default: () => <div data-testid="session-tabs" />,
-}));
 vi.mock('../components/SessionSidebar', () => ({
   default: () => <div data-testid="session-sidebar" />,
 }));
