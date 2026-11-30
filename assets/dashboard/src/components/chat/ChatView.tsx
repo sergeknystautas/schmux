@@ -4,6 +4,7 @@ import ChatActivity from './ChatActivity';
 import ChatTranscript from './ChatTranscript';
 import type { TranscriptHandle } from './ChatTranscript';
 import Composer from './Composer';
+import StatusBanner from './StatusBanner';
 import { clientPerf } from '../../lib/clientPerf';
 
 const onPerfRender: React.ProfilerOnRenderCallback = (id, phase, actualDuration) =>
@@ -105,6 +106,15 @@ export default function ChatView({
   const localComposerRef = useRef<ComposerHandle>(null);
   const [attachmentAvailable, setAttachmentAvailable] = useState(false);
 
+  // True once this view has seen history applied. The socket resets
+  // historyLoaded on every reconnect, and the transcript is already
+  // filled then, so the flag is per view, not per socket.
+  const historyAppliedRef = useRef(false);
+  useEffect(() => {
+    if (historyLoaded) historyAppliedRef.current = true;
+  }, [historyLoaded]);
+  const showLoading = !historyLoaded && !historyAppliedRef.current;
+
   const setTranscriptRef = (handle: TranscriptHandle | null) => {
     localTranscriptRef.current = handle;
     if (typeof transcriptRef === 'function') transcriptRef(handle);
@@ -198,30 +208,36 @@ export default function ChatView({
         }}
       />
       {ended ? (
-        <div
-          className={`banner banner--warning ${styles.endedBanner}`}
+        <StatusBanner
+          tone="warning"
           role="alert"
-          data-testid="chat-ended-banner"
-        >
-          Session ended — the agent process is no longer running.
-        </div>
+          text="Session ended — the agent process is no longer running."
+          testId="chat-ended-banner"
+        />
       ) : null}
       {socketError ? (
-        <div className="error-banner" role="alert" data-testid="chat-send-error">
-          {socketError}
-        </div>
+        <StatusBanner tone="error" role="alert" text={socketError} testId="chat-send-error" />
       ) : null}
       {signedOut ? (
-        <div className={styles.signedOutBanner} role="alert" data-testid="signed-out-banner">
-          <span>{SIGNED_OUT_COPY[signedOutProtocol] ?? SIGNED_OUT_COPY['claude-stream-json']}</span>
-          <button
-            className="btn btn--sm btn--secondary"
-            onClick={onReauth}
-            data-testid="signed-out-reauth"
-          >
-            Sign in
-          </button>
-        </div>
+        <StatusBanner
+          tone="warning"
+          role="alert"
+          text={SIGNED_OUT_COPY[signedOutProtocol] ?? SIGNED_OUT_COPY['claude-stream-json']}
+          action={
+            <button
+              className="btn btn--sm btn--secondary"
+              onClick={onReauth}
+              data-testid="signed-out-reauth"
+            >
+              Sign in
+            </button>
+          }
+          testId="signed-out-banner"
+          actionTestId="signed-out-action"
+        />
+      ) : null}
+      {showLoading ? (
+        <StatusBanner tone="neutral" role="status" text="Loading…" testId="chat-loading-banner" />
       ) : null}
       <Composer
         ref={setComposerRef}

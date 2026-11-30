@@ -389,6 +389,32 @@ hover surface-alt; monospace for identifier columns. `.env-table` and
 - Tooltips: `Tooltip` component (`.tooltip-react`) — mono `0.75rem`, inverted
   colors, `--radius-sm`, 150ms fade.
 
+### Banners
+
+Everything in the chat status bar renders through the `StatusBanner` component
+(`components/chat/StatusBanner.tsx`) on top of the global `.banner` base rule.
+Every bar is `0.875rem/500`, pads `12px 16px`, and has a 6px radius. Colors come
+from tokens only. Severity is the axis the tones differ on.
+
+- `.banner--neutral`: processing. `--color-surface-alt` fill, `--color-border-subtle`
+  hairline. Pairs with `.banner--warning` (notice) and `.banner--error` (error).
+- `.banner__row`: the headline row. Flex row holding the text and the action.
+- `.banner__text`: the headline. Flex row that wraps, `--spacing-sm` gap,
+  `0.875rem/500`, `--color-text`.
+- `.banner__action`: the right-edge slot for a button; `margin-left: auto`.
+- `.banner__body`: the full-width row beneath the headline for lists and detail;
+  scrolls internally and renders only when it has content.
+- `.chat-status-banner`: placement in the chat column (`--spacing-sm` inset).
+  Stacks the headline row above the body as a column, so the body can shrink
+  to the bar's capped height and scroll inside it. Omit it where the
+  surrounding layout already insets the bar, as the composer's attachment
+  error does.
+- `.banner__processing`: the 10px `--color-accent` dot that precedes neutral text,
+  pulsing at 1.2s. Under `prefers-reduced-motion: reduce` it stays solid.
+- The activity bar carries `role="region"` and `aria-label="Activity"`, so it
+  stays a named landmark for assistive technology the way the `<section>` it
+  replaced was.
+
 ### Empty and loading states
 
 Empty: `.empty-state` / `.empty-state-hint` — centered or inline muted text, no

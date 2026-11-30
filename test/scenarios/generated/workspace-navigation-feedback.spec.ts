@@ -181,9 +181,11 @@ test.describe('Workspace navigation feedback', () => {
     await expect(activeTab(page)).toContainText('Session B');
     await expect(page.getByText('History of ' + SESSION_A)).toHaveCount(0);
     await expect(page.getByText('History of ' + SESSION_B)).toHaveCount(0);
+    await expect(page.getByTestId('chat-loading-banner')).toBeVisible();
 
     harness.chatB.release();
     await expect(page.getByText('History of ' + SESSION_B)).toBeVisible();
+    await expect(page.getByTestId('chat-loading-banner')).toHaveCount(0);
     await expect(activeTab(page)).toContainText('Session B');
 
     // Open the Diff tab while the page's code is held, then while its data is held.

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import styles from './chat.module.css';
 import Tooltip from '../Tooltip';
+import StatusBanner from './StatusBanner';
 import type { Conversation } from '../../lib/chat/types';
 import {
   selectActivity,
@@ -179,20 +180,140 @@ export default function ChatActivity({
   // slice is what the view should render.
   const visibleRows = expanded ? view.rows : view.rows.slice(0, 3);
 
-  return (
-    <section className={styles.activity} aria-label="Activity" data-testid="chat-activity">
-      <div className={styles.activityHeader}>
-        <div
-          className={styles.activityHeadline}
-          aria-live="polite"
-          data-testid="chat-activity-headline"
+  // The body wrapper renders only when it has something to hold, so an
+  // idle bar is a single line with no empty row beneath the headline.
+  const hasBody =
+    visibleRows.length > 0 || view.showAll || Boolean(view.plan?.length && view.planSummary);
+
+  const body = (
+    <>
+      {visibleRows.length > 0 ? (
+        <ul className={styles.activityRows} data-testid="chat-activity-rows">
+          {visibleRows.map((row) => {
+            const isRowExpanded = expandedRows.has(row.key);
+            return (
+              <li
+                key={row.key}
+                className={styles.activityRow}
+                data-status={row.status}
+                data-testid="chat-activity-row"
+                data-activity-key={row.key}
+              >
+                <span className={styles.activityRowTitle}>{row.title}</span>
+                <span className={`${styles.activityRowStatus} ${statusClassName(row.status)}`}>
+                  {statusLabel(row.status)}
+                </span>
+                {row.ageLabel ? (
+                  <span className={styles.activityRowAge}>Updated {row.ageLabel}</span>
+                ) : null}
+                {row.durationMs !== null ? (
+                  <span className={styles.activityRowAge}>
+                    Last reported runtime: {formatDurationMs(row.durationMs)}
+                  </span>
+                ) : null}
+                {row.expandable ? (
+                  <button
+                    type="button"
+                    className="btn btn--ghost btn--sm"
+                    onClick={() => toggleRow(row.key)}
+                    data-testid="chat-activity-row-expand"
+                    aria-expanded={isRowExpanded}
+                    aria-controls={`chat-activity-row-details-${row.key}`}
+                  >
+                    {isRowExpanded ? 'Hide details' : 'Details'}
+                  </button>
+                ) : null}
+                {onJumpToTool && row.toolId ? (
+                  <button
+                    type="button"
+                    className="btn btn--ghost btn--sm"
+                    data-testid="chat-activity-row-jump"
+                    onClick={() => onJumpToTool(row.toolId!)}
+                  >
+                    Jump to transcript
+                  </button>
+                ) : null}
+                {row.command ? (
+                  <code className={styles.activityRowActivity}>{row.command}</code>
+                ) : null}
+                {row.latestActivity ? (
+                  <span className={styles.activityRowActivity}>
+                    Last activity: {row.latestActivity}
+                  </span>
+                ) : null}
+                {isRowExpanded && row.expandable ? (
+                  <div
+                    className={styles.activityRowDetails}
+                    id={`chat-activity-row-details-${row.key}`}
+                    data-testid="chat-activity-row-details"
+                  >
+                    {row.latestActivity ? <div>Latest: {row.latestActivity}</div> : null}
+                    {row.usage?.toolUses !== undefined ? (
+                      <div>Tool calls: {row.usage.toolUses}</div>
+                    ) : null}
+                    {row.usage?.totalTokens !== undefined ? (
+                      <div>Tokens: {row.usage.totalTokens}</div>
+                    ) : null}
+                    {row.usage?.durationMs !== undefined ? (
+                      <div>Reported duration: {formatDurationMs(row.usage.durationMs)}</div>
+                    ) : null}
+                    {row.outputFile ? <div>Output file: {row.outputFile}</div> : null}
+                  </div>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+      {view.showAll ? (
+        <button
+          type="button"
+          className="btn btn--ghost btn--sm"
+          onClick={() => setExpanded((e) => !e)}
+          data-testid="chat-activity-show-all"
+          aria-expanded={expanded}
         >
+          {expanded ? 'Show less' : `Show all (${view.rows.length})`}
+        </button>
+      ) : null}
+      {view.plan && view.plan.length > 0 && view.planSummary ? (
+        <details className={styles.activityPlan} data-testid="chat-activity-plan">
+          <summary className={styles.activityPlanTitle}>{view.planSummary}</summary>
+          <ul className={styles.activityPlanList}>
+            {view.plan.map((step) => (
+              <li key={step.id} className={styles.activityPlanItem}>
+                <span className={styles.activityPlanItemSubject}>{step.subject}</span>
+                <span className={styles.activityPlanItemStatus}>
+                  {planStatusLabel(step.status)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
+    </>
+  );
+
+  return (
+    <StatusBanner
+      tone="neutral"
+      role="region"
+      ariaLabel="Activity"
+      className={styles.activityBar}
+      testId="chat-activity"
+      textTestId="chat-activity-headline"
+      actionTestId="chat-activity-action"
+      bodyTestId="chat-activity-body"
+      text={
+        <>
           {view.headline ?? ''}
           {view.headlineDetail ? (
             <span className={styles.activityHeadlineDetail}>{view.headlineDetail}</span>
           ) : null}
-        </div>
-        {conversation.phase === 'running' && status === 'connected' && onInterrupt ? (
+        </>
+      }
+      action={
+        conversation.phase === 'running' && status === 'connected' && onInterrupt ? (
           <Tooltip content="Interrupt the current turn (Escape)">
             <button
               type="button"
@@ -203,114 +324,9 @@ export default function ChatActivity({
               Stop
             </button>
           </Tooltip>
-        ) : null}
-      </div>
-      <div className={styles.activityBody} data-testid="chat-activity-body">
-        {visibleRows.length > 0 ? (
-          <ul className={styles.activityRows} data-testid="chat-activity-rows">
-            {visibleRows.map((row) => {
-              const isRowExpanded = expandedRows.has(row.key);
-              return (
-                <li
-                  key={row.key}
-                  className={styles.activityRow}
-                  data-status={row.status}
-                  data-testid="chat-activity-row"
-                  data-activity-key={row.key}
-                >
-                  <span className={styles.activityRowTitle}>{row.title}</span>
-                  <span className={`${styles.activityRowStatus} ${statusClassName(row.status)}`}>
-                    {statusLabel(row.status)}
-                  </span>
-                  {row.ageLabel ? (
-                    <span className={styles.activityRowAge}>Updated {row.ageLabel}</span>
-                  ) : null}
-                  {row.durationMs !== null ? (
-                    <span className={styles.activityRowAge}>
-                      Last reported runtime: {formatDurationMs(row.durationMs)}
-                    </span>
-                  ) : null}
-                  {row.expandable ? (
-                    <button
-                      type="button"
-                      className="btn btn--ghost btn--sm"
-                      onClick={() => toggleRow(row.key)}
-                      data-testid="chat-activity-row-expand"
-                      aria-expanded={isRowExpanded}
-                      aria-controls={`chat-activity-row-details-${row.key}`}
-                    >
-                      {isRowExpanded ? 'Hide details' : 'Details'}
-                    </button>
-                  ) : null}
-                  {onJumpToTool && row.toolId ? (
-                    <button
-                      type="button"
-                      className="btn btn--ghost btn--sm"
-                      data-testid="chat-activity-row-jump"
-                      onClick={() => onJumpToTool(row.toolId!)}
-                    >
-                      Jump to transcript
-                    </button>
-                  ) : null}
-                  {row.command ? (
-                    <code className={styles.activityRowActivity}>{row.command}</code>
-                  ) : null}
-                  {row.latestActivity ? (
-                    <span className={styles.activityRowActivity}>
-                      Last activity: {row.latestActivity}
-                    </span>
-                  ) : null}
-                  {isRowExpanded && row.expandable ? (
-                    <div
-                      className={styles.activityRowDetails}
-                      id={`chat-activity-row-details-${row.key}`}
-                      data-testid="chat-activity-row-details"
-                    >
-                      {row.latestActivity ? <div>Latest: {row.latestActivity}</div> : null}
-                      {row.usage?.toolUses !== undefined ? (
-                        <div>Tool calls: {row.usage.toolUses}</div>
-                      ) : null}
-                      {row.usage?.totalTokens !== undefined ? (
-                        <div>Tokens: {row.usage.totalTokens}</div>
-                      ) : null}
-                      {row.usage?.durationMs !== undefined ? (
-                        <div>Reported duration: {formatDurationMs(row.usage.durationMs)}</div>
-                      ) : null}
-                      {row.outputFile ? <div>Output file: {row.outputFile}</div> : null}
-                    </div>
-                  ) : null}
-                </li>
-              );
-            })}
-          </ul>
-        ) : null}
-        {view.showAll ? (
-          <button
-            type="button"
-            className="btn btn--ghost btn--sm"
-            onClick={() => setExpanded((e) => !e)}
-            data-testid="chat-activity-show-all"
-            aria-expanded={expanded}
-          >
-            {expanded ? 'Show less' : `Show all (${view.rows.length})`}
-          </button>
-        ) : null}
-        {view.plan && view.planSummary ? (
-          <details className={styles.activityPlan} data-testid="chat-activity-plan">
-            <summary className={styles.activityPlanTitle}>{view.planSummary}</summary>
-            <ul className={styles.activityPlanList}>
-              {view.plan.map((step) => (
-                <li key={step.id} className={styles.activityPlanItem}>
-                  <span className={styles.activityPlanItemSubject}>{step.subject}</span>
-                  <span className={styles.activityPlanItemStatus}>
-                    {planStatusLabel(step.status)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </details>
-        ) : null}
-      </div>
-    </section>
+        ) : undefined
+      }
+      body={hasBody ? body : undefined}
+    />
   );
 }

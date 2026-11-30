@@ -233,6 +233,11 @@ for (const theme of ['light', 'dark']) {
     );
     const stop = activity.getByTestId('chat-stop');
     await expect(stop).toBeVisible();
+    // The processing marker is present and does not animate: this scenario
+    // already emulates prefers-reduced-motion: reduce.
+    const marker = activity.locator('.banner__processing');
+    await expect(marker).toHaveCount(1);
+    await expect(marker).toHaveCSS('animation-name', 'none');
     await expect(activity.getByText('Run editor tests', { exact: true })).toBeVisible();
     await expect(activity.getByText('just test-editor', { exact: true })).toBeVisible();
     await expect(activity.getByText('Last reported runtime: 24s', { exact: true })).toBeVisible();

@@ -207,7 +207,7 @@ AppShell
     └── Suspense → Outlet    # the selected page's content
 ```
 
-Workspace route paths are declared once in `lib/workspaceRoutes.ts` (`WORKSPACE_ROUTES`) and consumed by both `App.tsx` (the route declarations) and `WorkspaceView` (`matchWorkspaceRoute`), so the two cannot drift apart. Global pages (Home, Config, Logs, Flights, …) and the spawn form without a workspace stay outside this layout and keep their own layouts.
+Workspace route paths are declared once in `lib/workspaceRoutes.ts` (`WORKSPACE_ROUTES`) and consumed by both `App.tsx` (the route declarations) and `WorkspaceView` (`matchWorkspaceRoute`), so the two cannot drift apart. Global pages (Home, Config, Logs, Flights, …) stay outside this layout and keep their own layouts. The spawn form is declared inside the layout route, but without a workspace it shows no header or tab bar and keeps its own heading.
 
 | File                           | Responsibility                                                                   |
 | ------------------------------ | -------------------------------------------------------------------------------- |

@@ -14,7 +14,7 @@ after the parent turn closes updates its original transcript entry.
 
 ## Verifications
 
-- Stop appears at the right edge of the activity header during a connected active
+- Stop appears at the right edge of the activity bar during a connected active
   turn, stays visible while the task list scrolls, and sends the interrupt frame.
   It remains available with no task rows and disappears when the turn ends.
 

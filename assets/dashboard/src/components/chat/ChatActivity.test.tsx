@@ -162,6 +162,67 @@ describe('ChatActivity', () => {
   });
 });
 
+describe('ChatActivity: bar body', () => {
+  it('renders a single line with no body when there is nothing to list', () => {
+    // A headline with no rows, no plan, and nothing pending: the bar
+    // collapses to one line instead of leaving an empty row beneath it.
+    const { container } = render(
+      <ChatActivity
+        conversation={emptyConversation()}
+        status="connecting"
+        historyLoaded={true}
+        ended={false}
+      />
+    );
+    expect(container.querySelector('[data-testid="chat-activity"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="chat-activity-headline"]')?.textContent).toBe(
+      'Connecting…'
+    );
+    expect(container.querySelector('[data-testid="chat-activity-body"]')).toBeNull();
+  });
+
+  it('renders the body when there are rows to list', () => {
+    const conversation = reduceRecords('claude-stream-json', [
+      { ts: 't', type: 'user_message', id: 'u-1', text: 'go' },
+    ]);
+    const seeded: Conversation = {
+      ...conversation,
+      activity: {
+        ...conversation.activity,
+        operations: {
+          'codex-agent:op-1': {
+            namespace: 'codex-agent',
+            id: 'op-1',
+            kind: 'codex-agent',
+            title: 'Run editor tests',
+            ownerTurnId: null,
+            parentId: null,
+            lifecycle: 'running',
+            rawStatus: null,
+            firstObservedAt: 't',
+            startTime: null,
+            endTime: null,
+            lastUpdateAt: 't',
+            durationMs: null,
+            latestActivity: null,
+            usage: null,
+            toolId: null,
+            assignmentId: 0,
+            outputFile: null,
+            terminalAt: null,
+          },
+        },
+        order: ['codex-agent:op-1'],
+      },
+    };
+    const { container } = render(
+      <ChatActivity conversation={seeded} status="connected" historyLoaded={true} ended={false} />
+    );
+    expect(container.querySelectorAll('[data-testid="chat-activity-row"]')).toHaveLength(1);
+    expect(container.querySelector('[data-testid="chat-activity-body"]')).not.toBeNull();
+  });
+});
+
 describe('ChatActivity: show-all expansion (finding 3)', () => {
   it('reveals the 4th and 5th rows when the user expands the panel', () => {
     // Build a conversation with five running rows.

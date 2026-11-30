@@ -64,7 +64,7 @@ activity timestamps without reading output. Stopping a runtime closes its watche
 | `internal/config/config.go`                                   | `ChatSessions` field on config                                                                                                                                                                                                                                                      |
 | `assets/dashboard/src/routes/ChatSessionPage.tsx`             | Chat route at `/sessions/{id}`, selected when session kind is "chat"                                                                                                                                                                                                                |
 | `assets/dashboard/src/routes/SessionPage.tsx`                 | Terminal page (now uses shared sidebar); the chat replaces the terminal pane on this route                                                                                                                                                                                          |
-| `assets/dashboard/src/components/chat/ChatView.tsx`           | Top-level chat layout: transcript, status row, composer; window listener for the `Mod+[` / `Mod+]` message-navigation shortcuts                                                                                                                                                     |
+| `assets/dashboard/src/components/chat/ChatView.tsx`           | Top-level chat layout: transcript, status bar, composer; window listener for the `Mod+[` / `Mod+]` message-navigation shortcuts                                                                                                                                                     |
 | `assets/dashboard/src/components/chat/ChatTranscript.tsx`     | Renders the list of user messages and assistant turns; tail-following, scroll restore, and `stepUserMessage` (scroll to the previous / next user message)                                                                                                                           |
 | `assets/dashboard/src/components/chat/AssistantTurnView.tsx`  | Renders one assistant turn's segments (prose, tool calls, thinking, cards, user segments)                                                                                                                                                                                           |
 | `assets/dashboard/src/components/chat/Composer.tsx`           | Textarea + Attach + Send; focus, draft persistence, Enter/Shift+Enter, image paste, file attach via picker / paste / pane drop; owns attachment state through the shared `useAttachments` hook; exposes `attachFiles` and `onAttachmentAvailabilityChange` through `ComposerHandle` |
@@ -270,7 +270,7 @@ activity timestamps without reading output. Stopping a runtime closes its watche
 
 - **The drag-target depth counter must be paired with `onDragEnd`.** `dragend` clears the counter for drops that complete (the `drop` handler resets it) and for drags cancelled by the OS (a native Escape, a drag that returns to its source window). Without it, a cancelled desktop drag can leave `fileDragInside` true after the browser has already torn down the drag, so the overlay stays visible until the next event. Same depth rule applies if you ever add nested drop targets inside `ChatView`: the counter is the only thing keeping the overlay from flickering on child crossings.
 
-- **Drag-overlay pointer-events must stay `none`.** The overlay covers the conversation, the activity area, and the composer. If a future styling pass enables pointer events on the dashed outline to give it a hover affordance, drops will land on the overlay node instead of the pane, the depth counter will tick on the overlay first, and child crossings will flicker again. The overlay is a status surface, not an interactive one — leave `pointer-events: none`.
+- **Drag-overlay pointer-events must stay `none`.** The overlay covers the conversation, the activity bar, and the composer. If a future styling pass enables pointer events on the dashed outline to give it a hover affordance, drops will land on the overlay node instead of the pane, the depth counter will tick on the overlay first, and child crossings will flicker again. The overlay is a status surface, not an interactive one — leave `pointer-events: none`.
 
 - **Do not add a second `attachFiles` bypass.** Every entry point (picker, paste, pane drop) calls into `Composer`'s `attachFiles`, which is the only place that rechecks `disabled` / `attaching` and only place that owns the upload endpoint, size limit, and error display. A future entry point (URL paste, drag-from-history, an MCP source) must call `ComposerHandle.attachFiles` or `attachFiles` directly; a new upload path that bypasses the guard will let a disabled drop navigate the browser to the file.
 
@@ -528,9 +528,9 @@ continues to participate in future protocol-wide updates.
   login command to `reauthCommands` in `handlers_auth.go`, and its banner copy
   in `ChatView.tsx`.
 
-## Activity area
+## Activity bar
 
-The activity area sits between the transcript and composer. It shows the current
+The activity bar is a bar in the status bar, between the transcript and composer. It shows the current
 foreground phase, independently running workers, pending input, and an optional
 collapsed list of plan steps currently in progress. It displays three operations
 initially; Show all reveals the rest. Agents and explicit background tasks appear
@@ -577,8 +577,8 @@ their outcomes remain in the transcript.
 
 ### Rendering and navigation
 
-Stop sits at the right edge of the activity header while a turn is running and
-connected. It interrupts the current turn, like Escape. The header stays visible
+Stop sits at the right edge of the activity bar while a turn is running and
+connected. It interrupts the current turn, like Escape. The bar's headline row stays visible
 while the task list scrolls; Stop is also available when the turn has no task rows.
 
 `activity-selector.ts` derives the full visible row set and validates tool links
@@ -593,12 +593,23 @@ compares the relevant operation references as well as interactive props.
 
 Jump scrolls and focuses the linked tool and suspends following until Resume is
 selected. It preserves the composer draft. A single timer updates the activity
-area while connected with authoritative history. Reconnect retains the last
+bar while connected with authoritative history. Reconnect retains the last
 observed rows with a stale-status explanation and freezes the clock until
 replacement history arrives.
 
-Activity and composer occupy their own non-shrinking layout rows below the
-scrollable transcript; activity has a bounded height and scrolls internally.
+The status bar and composer occupy their own non-shrinking layout rows below the
+scrollable transcript. The bars stack in this order: activity, Session ended,
+Error, Signed out, `Loading…`, composer. Bars stack rather than replace each
+other. Every bar shares one component and one look: 12px by 16px padding, a 6px
+radius, and 0.875rem text. The error bar prints the daemon's message as sent,
+so it reads `chat: no turn to interrupt`. Activity and Session ended exclude
+each other, so a stopped session that also failed to load its history shows
+Session ended, Error and `Loading…`. `Loading…` shows while the view has never
+had its history applied; a reconnect after that does not bring it back, because
+the transcript is already filled. The activity bar is independent of
+`Loading…`: it shows whatever live state there is, so a session that is already
+working before its history arrives shows both bars. The activity bar has a
+bounded height and scrolls internally.
 The transcript observes both viewport and content size changes so activity
 expansion, completion, composer growth, and window resizing preserve bottom-following.
 Resize-induced scroll events do not count as the user scrolling away. When the

@@ -1,4 +1,5 @@
 import styles from './AttachmentChips.module.css';
+import StatusBanner from './chat/StatusBanner';
 import type { ChatImage } from '../lib/chat/types';
 
 interface AttachmentChipsProps {
@@ -70,9 +71,13 @@ export default function AttachmentChips({
         </span>
       )}
       {error && (
-        <div className="error-banner" role="alert">
-          {error}
-        </div>
+        <StatusBanner
+          tone="error"
+          role="alert"
+          text={error}
+          placement={false}
+          testId="attachment-error"
+        />
       )}
     </>
   );

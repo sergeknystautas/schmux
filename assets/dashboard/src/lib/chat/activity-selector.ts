@@ -1,4 +1,4 @@
-// Pure selector from Conversation + connection state to the activity area's
+// Pure selector from Conversation + connection state to the activity bar's
 // view model. Implements the spec's precedence table (headline, rows, plan).
 // The view is the only consumer; reducers never call this.
 //

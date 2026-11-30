@@ -1117,3 +1117,116 @@ describe('session ended notice', () => {
     expect(screen.queryByTestId('chat-ended-banner')).not.toBeInTheDocument();
   });
 });
+
+describe('status bar banners', () => {
+  it('renders the three bars through the shared banner component', () => {
+    render(
+      <ChatView
+        {...baseProps}
+        ended={true}
+        socketError="chat: no turn to interrupt"
+        signedOut={true}
+        signedOutProtocol="claude-stream-json"
+        conversation={conversationWith([])}
+      />
+    );
+    expect(screen.getByTestId('chat-ended-banner')).toHaveClass('banner', 'banner--warning');
+    expect(screen.getByTestId('chat-send-error')).toHaveClass('banner', 'banner--error');
+    expect(screen.getByTestId('signed-out-banner')).toHaveClass('banner', 'banner--warning');
+  });
+
+  it("prints the daemon's error text as sent, as an alert", () => {
+    render(
+      <ChatView
+        {...baseProps}
+        socketError="chat: no turn to interrupt"
+        conversation={conversationWith([])}
+      />
+    );
+    const bar = screen.getByTestId('chat-send-error');
+    expect(bar).toHaveTextContent(/^chat: no turn to interrupt$/);
+    expect(bar).toHaveAttribute('role', 'alert');
+  });
+});
+
+describe('Loading banner', () => {
+  it('shows a status bar while history has not loaded', () => {
+    render(<ChatView {...baseProps} historyLoaded={false} conversation={conversationWith([])} />);
+    const bar = screen.getByTestId('chat-loading-banner');
+    expect(bar).toHaveAttribute('role', 'status');
+    expect(bar).toHaveClass('banner', 'banner--neutral');
+    expect(bar).toHaveTextContent('Loading…');
+  });
+
+  it.each(['connecting', 'connected', 'disconnected'] as const)(
+    'is the last bar before the composer while %s',
+    (status) => {
+      render(
+        <ChatView
+          {...baseProps}
+          status={status}
+          historyLoaded={false}
+          conversation={conversationWith([])}
+        />
+      );
+      const bar = screen.getByTestId('chat-loading-banner');
+      const composer = screen.getByTestId('chat-composer');
+      expect(bar.compareDocumentPosition(composer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(bar.nextElementSibling).toBe(composer);
+    }
+  );
+
+  it('leaves once the history is applied', () => {
+    const { rerender } = render(
+      <ChatView {...baseProps} historyLoaded={false} conversation={conversationWith([])} />
+    );
+    expect(screen.getByTestId('chat-loading-banner')).toBeInTheDocument();
+    rerender(<ChatView {...baseProps} historyLoaded={true} conversation={conversationWith([])} />);
+    expect(screen.queryByTestId('chat-loading-banner')).not.toBeInTheDocument();
+  });
+
+  it('does not return on a reconnect after the history was applied', () => {
+    const { rerender } = render(
+      <ChatView {...baseProps} historyLoaded={true} conversation={conversationWith([])} />
+    );
+    rerender(<ChatView {...baseProps} historyLoaded={false} conversation={conversationWith([])} />);
+    expect(screen.queryByTestId('chat-loading-banner')).not.toBeInTheDocument();
+  });
+
+  it('coexists with the activity bar when the session is already working', () => {
+    render(
+      <ChatView
+        {...baseProps}
+        historyLoaded={false}
+        conversation={conversationWith([
+          {
+            kind: 'assistant',
+            end: null,
+            interrupted: false,
+            thinking: false,
+            segments: [{ kind: 'prose', text: 'working', streaming: true }],
+          },
+        ])}
+      />
+    );
+    expect(screen.getByTestId('chat-loading-banner')).toBeInTheDocument();
+    expect(screen.queryByTestId('chat-activity')).not.toBeNull();
+  });
+
+  it('stacks after the ended and error bars and stays, because the error is why history never arrived', () => {
+    render(
+      <ChatView
+        {...baseProps}
+        ended={true}
+        socketError="chat: history unreadable"
+        historyLoaded={false}
+        conversation={conversationWith([])}
+      />
+    );
+    const ended = screen.getByTestId('chat-ended-banner');
+    const error = screen.getByTestId('chat-send-error');
+    const loading = screen.getByTestId('chat-loading-banner');
+    expect(ended.compareDocumentPosition(error) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(error.compareDocumentPosition(loading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
