@@ -101,12 +101,9 @@ func TestShellSurvivesDaemonStart(t *testing.T) {
 	// SCHMUX_PORT=0: the daemon `schmux start` launches binds a port the OS picks.
 	testEnv := append(os.Environ(), "HOME="+env.HomeDir, "TMUX_TMPDIR="+env.HomeDir, "SCHMUX_PORT=0")
 
-	// Step 0: start tmux server and create a session (simulates user environment)
-	tmuxStart := exec.Command("tmux", "start-server")
-	tmuxStart.Env = testEnv
-	if out, err := tmuxStart.CombinedOutput(); err != nil {
-		t.Fatalf("failed to start tmux server: %v\n%s", err, out)
-	}
+	// Step 0: create a session, which starts the tmux server (simulates user environment).
+	// No separate `tmux start-server`: a server with no sessions exits on its own, and a
+	// new-session racing that exit fails with "server exited unexpectedly".
 	tmuxNew := exec.Command("tmux", "new-session", "-d", "-s", "pre-existing")
 	tmuxNew.Env = testEnv
 	if out, err := tmuxNew.CombinedOutput(); err != nil {
