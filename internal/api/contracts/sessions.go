@@ -50,6 +50,10 @@ type SessionResponseItem struct {
 	// for the named harness protocol. Absent for chat sessions, ordinary
 	// terminals.
 	SignInProtocol string `json:"sign_in_protocol,omitempty"`
+	// AuthParticipant is true for sessions /auth-check accepts: first-party
+	// chat sessions and sign-in helpers. Absent for ordinary terminals and
+	// provider-routed chats.
+	AuthParticipant bool `json:"auth_participant,omitempty"`
 }
 
 // SessionModelInfo contains model metadata for a session.

@@ -250,7 +250,8 @@ Response:
         "chat_protocol": "optional — chat wire dialect (\"claude-stream-json\" / \"codex-app-server\"); absent for terminal sessions",
         "context_tokens": "optional — chat sessions: tokens in the model's context window (input of the latest call, cached included) at the harness's latest report; in memory, absent until the session's first model call since the daemon started",
         "signed_out": "optional — true when the harness login is known absent (chat sessions and local sign-in helpers)",
-        "sign_in_protocol": "optional — sign-in helper's harness protocol; absent for chat sessions and ordinary terminals"
+        "sign_in_protocol": "optional — sign-in helper's harness protocol; absent for chat sessions and ordinary terminals",
+        "auth_participant": "optional — true for sessions /auth-check accepts (first-party chat sessions and sign-in helpers); absent for ordinary terminals and provider-routed chats"
       }
     ],
     "previews": [
@@ -893,13 +894,13 @@ Response: a spawn result for the login terminal session (`session_id`, `workspac
 
 ### POST /api/sessions/{sessionId}/auth-check
 
-Runs the harness login-status check (`claude auth status --json` / `codex login status`) for the session's protocol and applies the answer to every in-scope participant of that protocol: logged in clears `signed_out`, logged out sets it, no answer (timeout/unparseable) changes nothing. In-scope participants are local first-party chat sessions (whose target does not route the harness to a non-first-party endpoint) and local sign-in helpers carrying `sign_in_protocol`. At most one check per protocol runs at a time. The page calls this on every activation (load, session-tab switch, refocus, visibility change); a local signed-out helper also calls it every two seconds while its page is visible, stopping once authentication succeeds. This is how "I signed back in" gets answered, and how a logged-out session is detected before the user types. Claude's status command only inspects its local credential cache; when a live first-party Claude turn reports `api_error_status: 401`, the daemon first runs `claude auth logout` so subsequent status checks cannot treat Anthropic's rejected credential as logged in.
+Runs the harness login-status check (`claude auth status --json` / `codex login status`) for the session's protocol and applies the answer to every in-scope participant of that protocol: logged in clears `signed_out`, logged out sets it, no answer (timeout/unparseable) changes nothing. In-scope participants are local first-party chat sessions (whose target does not route the harness to a non-first-party endpoint) and local sign-in helpers carrying `sign_in_protocol`. At most one check per protocol runs at a time. A chat page calls this on every activation (load, session-tab switch, refocus, visibility change) when its session summary carries `auth_participant`; a local signed-out helper also calls it every two seconds while its page is visible, stopping once authentication succeeds. This is how "I signed back in" gets answered, and how a logged-out session is detected before the user types. Claude's status command only inspects its local credential cache; when a live first-party Claude turn reports `api_error_status: 401`, the daemon first runs `claude auth logout` so subsequent status checks cannot treat Anthropic's rejected credential as logged in.
 
 The server owns chat authentication state. Codex startup account responses use one backend parser for delivery readiness and session status: `account: null` with `requiresOpenaiAuth: false` is ready, not signed out. A live missing-required-login response sets `signed_out` through the same recovery path as an explicit turn login failure. Historical account responses do not trigger recovery, and the browser renders the server's recovery banner without deriving login errors from transcript history. Explicit login failures are not immediately rechecked against a potentially stale CLI credential. Codex CLI checks recognize successful `Logged in using …` responses and explicit `Not logged in`; unfamiliar output is no answer, not a sign-out.
 
 Guards: 404 unknown session; 400 ordinary (non-chat, non-helper) terminal; 409 provider-routed chat session. Errors from out-of-scope sessions do not trigger global login checks.
 
-Request: no body. Response: `204 No Content` — the response body is unused; state changes arrive via the session broadcast (`/ws/dashboard`), where each session summary carries `signed_out` (chat sessions and sign-in helpers) and `sign_in_protocol` (sign-in helpers only).
+Request: no body. Response: `204 No Content` — the response body is unused; state changes arrive via the session broadcast (`/ws/dashboard`), where each session summary carries `signed_out` (chat sessions and sign-in helpers), `sign_in_protocol` (sign-in helpers only), and `auth_participant` (sessions this endpoint accepts).
 
 ### GET /api/sessions/{sessionId}/events
 

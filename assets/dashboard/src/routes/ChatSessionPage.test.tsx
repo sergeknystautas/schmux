@@ -12,6 +12,7 @@ import { saveChatScroll, loadChatScroll } from '../lib/chat-scroll';
 
 const mockAnalyzeFence = vi.fn();
 const mockOpenWorkspaceFile = vi.fn();
+const mockAuthCheck = vi.fn();
 const mockSetPendingNavigation = vi.fn();
 
 vi.mock('../contexts/SessionsContext', () => ({ useSessions: vi.fn() }));
@@ -30,6 +31,7 @@ vi.mock('../lib/api', async (importOriginal) => {
   return {
     ...actual,
     analyzeFence: (...args: unknown[]) => mockAnalyzeFence(...args),
+    authCheck: (...args: unknown[]) => mockAuthCheck(...args),
     openWorkspaceFile: (...args: unknown[]) => mockOpenWorkspaceFile(...args),
   };
 });
@@ -110,8 +112,8 @@ const questionConversation: Conversation = {
   activity: emptyActivity,
 };
 
-function renderPage() {
-  return render(
+function pageTree() {
+  return (
     <MemoryRouter initialEntries={['/sessions/chat-1']}>
       <Routes>
         <Route path="/sessions/:sessionId" element={<ChatSessionPage />} />
@@ -119,6 +121,31 @@ function renderPage() {
       </Routes>
     </MemoryRouter>
   );
+}
+
+function renderPage() {
+  return render(pageTree());
+}
+
+function mockChatSessions(extra: Record<string, unknown> = {}) {
+  useSessionsMock.mockReturnValue({
+    sessionsById: {
+      'chat-1': {
+        id: 'chat-1',
+        kind: 'chat',
+        workspace_id: 'ws-1',
+        target: 'claude',
+        branch: 'main',
+        created_at: new Date().toISOString(),
+        attach_cmd: 'tmux attach -t chat-1',
+        running: false,
+        fence: false,
+        ...extra,
+      },
+    },
+    workspaces: [{ id: 'ws-1', path: '/Users/dev/ws-1', sessions: [] }],
+    setPendingNavigation: mockSetPendingNavigation,
+  } as unknown as ReturnType<typeof useSessions>);
 }
 
 function CurrentRoute() {
@@ -131,6 +158,7 @@ describe('ChatSessionPage', () => {
     localStorage.clear();
     mockAnalyzeFence.mockReset().mockResolvedValue({});
     mockOpenWorkspaceFile.mockReset();
+    mockAuthCheck.mockReset().mockResolvedValue(undefined);
     mockSetPendingNavigation.mockReset();
     mockConfig = {
       tmux_socket_name: 'schmux',
@@ -138,29 +166,41 @@ describe('ChatSessionPage', () => {
       fence_analyze: { enabled: false, target: '' },
     };
     useChatSocketMock.mockClear();
-    useSessionsMock.mockReturnValue({
-      sessionsById: {
-        'chat-1': {
-          id: 'chat-1',
-          kind: 'chat',
-          workspace_id: 'ws-1',
-          target: 'claude',
-          branch: 'main',
-          created_at: new Date().toISOString(),
-          attach_cmd: 'tmux attach -t chat-1',
-          running: false,
-          fence: false,
-        },
-      },
-      workspaces: [{ id: 'ws-1', path: '/Users/dev/ws-1', sessions: [] }],
-      setPendingNavigation: mockSetPendingNavigation,
-    } as unknown as ReturnType<typeof useSessions>);
+    mockChatSessions();
     useChatSocketMock.mockReturnValue(chatSocketReturn());
   });
 
   it('renders the conversation', () => {
     renderPage();
     expect(screen.getByText('hello from the user')).toBeInTheDocument();
+  });
+
+  it('checks auth on mount and on window focus for an auth participant', () => {
+    mockChatSessions({ auth_participant: true });
+    renderPage();
+    expect(mockAuthCheck).toHaveBeenCalledTimes(1);
+    expect(mockAuthCheck).toHaveBeenCalledWith('chat-1');
+    act(() => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    expect(mockAuthCheck).toHaveBeenCalledTimes(2);
+  });
+
+  it('never checks auth for a chat without auth_participant', () => {
+    renderPage();
+    act(() => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    expect(mockAuthCheck).not.toHaveBeenCalled();
+  });
+
+  it('starts checking auth when a later broadcast adds auth_participant', () => {
+    const { rerender } = renderPage();
+    expect(mockAuthCheck).not.toHaveBeenCalled();
+
+    mockChatSessions({ auth_participant: true });
+    rerender(pageTree());
+    expect(mockAuthCheck).toHaveBeenCalledWith('chat-1');
   });
 
   it('opens a chat file link through pending React tab navigation', async () => {

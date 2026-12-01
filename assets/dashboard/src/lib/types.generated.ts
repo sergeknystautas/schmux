@@ -1188,6 +1188,7 @@ export interface SessionResponseItem {
   context_tokens?: number;
   signed_out?: boolean;
   sign_in_protocol?: string;
+  auth_participant?: boolean;
 }
 
 export interface Sessions {

@@ -20,24 +20,12 @@ func (s *Server) chatSessionInScope(sess state.Session) bool {
 		!s.models.RoutesToEndpoint(sess.Target)
 }
 
-// authParticipantProtocol reports the protocol a session participates in
-// for shared auth state, and whether the session is a participant at all.
-// A first-party chat session participates under its
-// EffectiveChatProtocol(); a terminal session with a non-empty
-// SignInProtocol participates under that explicit protocol. Ordinary
-// terminals, provider-routed chats, and sessions with
-// empty protocol helpers do not participate.
+// authParticipantProtocol reports the authCheckProtocol result as a
+// (protocol, participant) pair, so the shared-auth participant set and the
+// summary's auth_participant flag come from one rule.
 func (s *Server) authParticipantProtocol(sess state.Session) (string, bool) {
-	if sess.IsChat() {
-		if s.models.RoutesToEndpoint(sess.Target) {
-			return "", false
-		}
-		return sess.EffectiveChatProtocol(), true
-	}
-	if sess.SignInProtocol != "" {
-		return sess.SignInProtocol, true
-	}
-	return "", false
+	p := authCheckProtocol(sess, s.models)
+	return p, p != ""
 }
 
 // applyAuthAnswer sets or clears signed_out on every in-scope auth

@@ -372,3 +372,125 @@ func TestSessionsSummaryCarriesSignInProtocol(t *testing.T) {
 		t.Fatal("term-1 missing from summary")
 	}
 }
+
+// addRoutedChat wires a models manager with a registry model whose claude
+// runner routes to a non-first-party endpoint, then adds a chat session
+// targeting it (id "chat-routed").
+func addRoutedChat(t *testing.T, s *Server) {
+	t.Helper()
+	s.SetModelManager(models.New(&config.Config{}, []detect.Tool{{Name: "claude", Command: "claude"}}, "", discardLogger()))
+	s.models.SetRegistryModels([]detect.Model{
+		{
+			ID: "routed-model", Provider: "third-party",
+			Runners: map[string]detect.RunnerSpec{
+				"claude": {ModelValue: "v", Endpoint: "https://gateway.example"},
+			},
+		},
+	})
+	if err := s.state.AddSession(state.Session{ID: "chat-routed", WorkspaceID: "ws-1", Target: "routed-model", Kind: state.SessionKindChat, ChatProtocol: chat.ProtocolClaude, CreatedAt: time.Now()}); err != nil {
+		t.Fatalf("AddSession: %v", err)
+	}
+	if !s.models.RoutesToEndpoint("routed-model") {
+		t.Fatal("test setup: routed-model should route to an endpoint")
+	}
+}
+
+// summarySessionFields fetches GET /api/sessions and returns every session's
+// raw JSON fields keyed by session id.
+func summarySessionFields(t *testing.T, s *Server) map[string]map[string]any {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, "/api/sessions", nil)
+	rr := httptest.NewRecorder()
+	s.sessionHandlers.handleSessions(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rr.Code)
+	}
+	var resp []struct {
+		Sessions []map[string]any `json:"sessions"`
+	}
+	if err := json.NewDecoder(rr.Body).Decode(&resp); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	fields := map[string]map[string]any{}
+	for _, ws := range resp {
+		for _, sess := range ws.Sessions {
+			id, _ := sess["id"].(string)
+			fields[id] = sess
+		}
+	}
+	return fields
+}
+
+// TestSessionsSummaryCarriesAuthParticipant: auth_participant is present
+// (true) exactly for the sessions /auth-check accepts — first-party chats
+// (including legacy empty chat_protocol and unresolvable targets) and
+// sign-in helpers — and absent for terminals and provider-routed chats.
+func TestSessionsSummaryCarriesAuthParticipant(t *testing.T) {
+	s := newAuthCheckServer(t)
+	addRoutedChat(t, s)
+	for _, sess := range []state.Session{
+		{ID: "chat-codex", WorkspaceID: "ws-1", Target: "claude", Kind: state.SessionKindChat, ChatProtocol: chat.ProtocolCodex, CreatedAt: time.Now()},
+		{ID: "chat-unknown", WorkspaceID: "ws-1", Target: "no-such-model", Kind: state.SessionKindChat, CreatedAt: time.Now()},
+	} {
+		if err := s.state.AddSession(sess); err != nil {
+			t.Fatalf("AddSession %s: %v", sess.ID, err)
+		}
+	}
+
+	want := map[string]bool{
+		"chat-1":        true, // first-party, legacy empty chat_protocol
+		"chat-codex":    true,
+		"chat-unknown":  true, // unresolvable target counts as first-party
+		"helper-claude": true,
+		"term-1":        false,
+		"chat-routed":   false,
+	}
+	fields := summarySessionFields(t, s)
+	for id, wantPresent := range want {
+		sess, ok := fields[id]
+		if !ok {
+			t.Fatalf("session %s missing from summary", id)
+		}
+		v, present := sess["auth_participant"]
+		if present != wantPresent {
+			t.Errorf("%s: auth_participant present = %v, want %v", id, present, wantPresent)
+		}
+		if present && v != true {
+			t.Errorf("%s: auth_participant = %v, want true", id, v)
+		}
+	}
+}
+
+// TestSessionsSummaryOmitsAuthParticipantWithoutModels: with no models
+// manager wired, no session is a participant.
+func TestSessionsSummaryOmitsAuthParticipantWithoutModels(t *testing.T) {
+	s := newAuthCheckServer(t)
+	s.sessionHandlers.models = nil
+
+	fields := summarySessionFields(t, s)
+	for _, id := range []string{"chat-1", "helper-claude", "term-1"} {
+		sess, ok := fields[id]
+		if !ok {
+			t.Fatalf("session %s missing from summary", id)
+		}
+		if _, present := sess["auth_participant"]; present {
+			t.Errorf("%s: auth_participant must be absent without a models manager", id)
+		}
+	}
+}
+
+// TestApplyAuthAnswer_SkipsProviderRoutedChat: a provider-routed chat is not
+// in the shared-auth participant set, so a protocol-wide answer never moves it.
+func TestApplyAuthAnswer_SkipsProviderRoutedChat(t *testing.T) {
+	s := newAuthCheckServer(t)
+	addRoutedChat(t, s)
+
+	s.applyAuthAnswer(chat.ProtocolClaude, authcheck.LoggedOut)
+
+	if sess, _ := s.state.GetSession("chat-1"); !sess.SignedOut {
+		t.Error("first-party chat-1 should end signed out")
+	}
+	if sess, _ := s.state.GetSession("chat-routed"); sess.SignedOut {
+		t.Error("provider-routed chat-routed must not be signed out")
+	}
+}

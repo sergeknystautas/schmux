@@ -121,8 +121,10 @@ export default function ChatSessionPage() {
   const { editNickname, dispose } = useSessionActions(sessionId, sessionData);
 
   // Signed-out recovery: any activation of the page asks the daemon to
-  // verify the protocol login. The page never asks before the session has loaded.
-  useAuthCheckOnFocus(sessionId, !sessionData);
+  // verify the protocol login, but only for sessions the daemon marks as auth
+  // participants. The flag is absent until the session loads and for
+  // provider-routed chats, which the daemon rejects with 409.
+  useAuthCheckOnFocus(sessionId, !sessionData?.auth_participant);
 
   // In-progress message per session, restored when you come back to the tab.
   // The view is keyed on the session id below so a switch remounts the

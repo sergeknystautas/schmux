@@ -53,12 +53,13 @@ activity timestamps without reading output. Stopping a runtime closes its watche
 | `internal/dashboard/websocket_chat.go`                        | `/ws/chat/{id}`: history (with `protocol`, `last_seq`; only records after `?since=N` on resume) then live records; client frames incl. `answer` and `abort`                                                                                                                         |
 | `internal/dashboard/handlers_chat_storage.go`                 | Read-only cached `/api/chat/storage` response                                                                                                                                                                                                                                       |
 | `internal/dashboard/handlers_spawn.go`                        | Rejects `kind: "chat"` for command targets, harnesses without a chat mode                                                                                                                                                                                                           |
-| `internal/dashboard/handlers_sessions.go`                     | `kind` on `SessionResponseItem`; chat sessions use the same tmux name and pid as terminal ones                                                                                                                                                                                      |
+| `internal/dashboard/handlers_sessions.go`                     | `kind` and `auth_participant` on `SessionResponseItem`; chat sessions use the same tmux name and pid as terminal ones                                                                                                                                                               |
 | `internal/dashboard/handlers_config.go`                       | `chat_sessions` flag on `GET`/`POST /api/config`                                                                                                                                                                                                                                    |
 | `internal/detect/descriptor.go`                               | `Chat *ModeDesc` on descriptor with `protocol`; "chat" in `validCapabilities`                                                                                                                                                                                                       |
 | `internal/detect/adapter.go`                                  | `ChatArgs(model, resume, resumeID)`, `ChatProtocol()` on `ToolAdapter`                                                                                                                                                                                                              |
 | `internal/detect/descriptors/claude.yaml`                     | Claude's `chat:` mode with `protocol: claude-stream-json`                                                                                                                                                                                                                           |
 | `internal/detect/descriptors/codex.yaml`                      | Codex's `chat:` mode with `protocol: codex-app-server` and `app-server` base args                                                                                                                                                                                                   |
+| `internal/api/contracts/sessions.go`                          | Session summary contract (`SessionResponseItem`): `kind`, `signed_out`, `sign_in_protocol`, `auth_participant`; generated into `assets/dashboard/src/lib/types.generated.ts`                                                                                                        |
 | `internal/state/state.go`                                     | `Kind` and `ChatProtocol` fields on `Session`; `EffectiveChatProtocol()`                                                                                                                                                                                                            |
 | `internal/dashboard/handlers_restart.go`                      | Rejects protocol changes and prepares destination-compatible harness history before Restart                                                                                                                                                                                         |
 | `internal/config/config.go`                                   | `ChatSessions` field on config                                                                                                                                                                                                                                                      |
@@ -99,9 +100,9 @@ activity timestamps without reading output. Stopping a runtime closes its watche
 | `assets/dashboard/src/lib/fileNavigation.ts`                  | Chat-side normalizer: URI-encoded absolute paths and `file://` URLs → `/jump/...`; leaves relative and HTTP(S) links alone                                                                                                                                                          |
 | `assets/dashboard/src/components/chat/AssistantTurnView.tsx`  | Calls `resolveWorkspaceFileLink` for chat links; ordinary click → tab API, modifier/middle/copied → `href` fallback                                                                                                                                                                 |
 | `internal/authcheck/authcheck.go`                             | Runs `claude auth status --json` / `codex login status` with a timeout; `LoggedIn`/`LoggedOut`/`NoAnswer`                                                                                                                                                                           |
-| `internal/dashboard/authcheck.go`                             | `RunAuthCheck` (single-flight per protocol), `applyAuthAnswer` (now participant-aware via `authParticipantProtocol`), `HandleChatTurnError`                                                                                                                                         |
-| `internal/dashboard/handlers_auth.go`                         | `POST /sessions/{id}/reauth` (chat-only guard; spawns the helper with `SignInProtocol`) and `POST /sessions/{id}/auth-check` (chat OR local helper)                                                                                                                                 |
-| `assets/dashboard/src/hooks/useAuthCheckOnFocus.ts`           | Fires the auth check on chat/helper page load, refocus, and visibility change; signed-out helpers also request visible-page polling                                                                                                                                                 |
+| `internal/dashboard/authcheck.go`                             | `RunAuthCheck` (single-flight per protocol), `applyAuthAnswer` (participant set resolved by `authParticipantProtocol`), `HandleChatTurnError`                                                                                                                                       |
+| `internal/dashboard/handlers_auth.go`                         | `POST /sessions/{id}/reauth` (chat-only guard; spawns the helper with `SignInProtocol`), `POST /sessions/{id}/auth-check` (chat OR local helper), `authCheckProtocol` (the one eligibility rule)                                                                                    |
+| `assets/dashboard/src/hooks/useAuthCheckOnFocus.ts`           | Fires the auth check on chat/helper page load, refocus, and visibility change; the caller's skip argument gates it (the chat page skips unless the summary carries `auth_participant`); signed-out helpers also request visible-page polling                                        |
 
 ## Architecture decisions
 
@@ -397,7 +398,8 @@ historical messages remain visible regardless of current login state.
   of that protocol at once (chats and sign-in helpers alike), because login
   state is HOME-global. Timeout or unparseable output changes nothing and
   logs the raw output. One run per protocol is in flight at a time.
-- **Two trigger paths.** Any activation of a chat or helper page
+- **Two trigger paths.** Any activation of a first-party chat page
+  (its summary carries `auth_participant`) or a helper page
   (`useAuthCheckOnFocus`) and any failed turn (`HandleChatTurnError`). A local
   signed-out helper additionally rechecks every two seconds while its page is
   visible, stopping as soon as shared auth state clears; chat pages do not
@@ -417,6 +419,34 @@ historical messages remain visible regardless of current login state.
   target resolution, so any env-based test would be false on a configured
   machine. Sign-in helpers are the exception: their protocol marker and
   initial `signed_out` state are persisted when they spawn.
+
+### Who participates in shared auth state
+
+`authCheckProtocol` in `internal/dashboard/handlers_auth.go` is the one
+eligibility rule: a chat session participates unless its target routes the
+harness to a non-first-party endpoint, and a terminal session participates
+when it carries a non-empty `SignInProtocol`. Two consumers read it — the
+shared-auth participant set (`authParticipantProtocol`, which delegates to
+`authCheckProtocol` rather than re-implementing it, so the two cannot drift
+apart) and the session summary's `auth_participant` flag.
+
+The browser cannot derive eligibility itself: the session summary carries no
+target-routing information, and a client that re-derived a server rule is
+how the two would drift. So the daemon sends its answer. `auth_participant`
+is derived on every summary build, never written to `state.json`, and
+`omitempty` keeps it off the wire entirely for ordinary terminals and
+provider-routed chats — absent is the wire representation of "not a
+participant". A provider-routed chat page used to call `POST /auth-check` on
+every activation and log a 409 each time; the flag removes the request
+rather than softening its response. The alternatives were rejected for the
+same reason: answering 204 for provider-routed chats keeps the round trip,
+and letting the browser remember a 409 per session makes it guess at a rule
+it cannot see.
+
+The `/auth-check` and `/reauth` guards keep their own branches, because each
+ineligible case maps to a different status (404 unknown, 400 ordinary
+terminal, 409 provider-routed chat). The 409 stays for clients that call
+anyway.
 
 ### Sign-in helper
 
@@ -516,6 +546,26 @@ continues to participate in future protocol-wide updates.
   login state; delivery remains blocked while unknown, and RPC errors
   retain their actual error text. Provider scope is also enforced by the
   signed-out recovery path.
+- **The eligibility flag is absent, not false.** `auth_participant` is
+  `omitempty` on a bool, so a non-participant omits the field entirely.
+  The chat page reads it as `!sessionData?.auth_participant` → skip, which
+  covers "the session has not loaded yet" and "this session is not a
+  participant" with one expression. Do not rewrite it as `=== false`.
+- **The flag can arrive after the page has already rendered.** The first
+  session broadcast can beat the daemon's `SetModelManager`, so the summary
+  may reach the page without the field and carry it in a later broadcast.
+  The page must start checking when the flag appears, not only on mount.
+- **No models manager means no participant.** The summary's models manager
+  can be nil (tests build `SessionHandlers` without one; the daemon wires it
+  after construction) and `authCheckProtocol` dereferences it, so the builder
+  guards on nil and then treats every session as a non-participant. The
+  `/auth-check` guard dereferences the same manager.
+- **Eligibility is resolved against the current catalog, not the launch-time
+  routing.** `authCheckProtocol` evaluates `sess.Target` against the current
+  model catalog. If the catalog or the preferred tool changes after the
+  harness launched, the flag and the guard describe the target's current
+  routing, not the running process. Recording routing at spawn would fix it
+  and changes the guards — out of scope.
 
 ### Modifying it
 
@@ -527,6 +577,15 @@ continues to participate in future protocol-wide updates.
   `internal/authcheck/authcheck.go`, its statements to `signout.go`, its
   login command to `reauthCommands` in `handlers_auth.go`, and its banner copy
   in `ChatView.tsx`.
+- **To change who participates in shared auth state:** change
+  `authCheckProtocol` in `internal/dashboard/handlers_auth.go`. The
+  participant set and the summary flag both follow from it. The
+  `/auth-check` and `/reauth` guards keep their own branches, so add a case
+  there too when a new ineligible case needs its own status.
+- **To send the browser more session facts:** add a field to
+  `SessionResponseItem` in `internal/api/contracts/sessions.go` and run
+  `go run ./cmd/gen-types`. Never edit
+  `assets/dashboard/src/lib/types.generated.ts` by hand.
 
 ## Activity bar
 

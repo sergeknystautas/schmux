@@ -29,6 +29,7 @@ export interface SessionResponse {
   context_tokens?: number; // chat sessions: tokens in the model's context window, latest harness report
   signed_out?: boolean; // chat sessions and local sign-in helpers: harness login is known absent
   sign_in_protocol?: string; // local sign-in helper's harness protocol; absent for non-helper sessions
+  auth_participant?: boolean; // sessions /auth-check accepts (first-party chats, sign-in helpers); absent otherwise
 }
 
 export interface WorkspaceResponse {
