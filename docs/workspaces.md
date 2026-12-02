@@ -18,6 +18,7 @@ Workspaces are isolated working directories on the filesystem where AI agents ru
 | `internal/workspace/linear_sync.go`             | Sync-from-main and sync-to-main via cherry-pick                                                                     |
 | `internal/workspace/overlay.go`                 | Overlay file copying                                                                                                |
 | `internal/workspace/worktree.go`                | Git worktree creation and management                                                                                |
+| `internal/workspace/scan.go`                    | Workspace-root scan and reconciliation (skips dispose remnants)                                                     |
 | `internal/workspace/ensure/manager.go`          | Workspace configuration setup (hooks, git exclude)                                                                  |
 | `internal/disk/disk.go`                         | Portable free-space probe, byte formatting, threshold check                                                         |
 | `internal/disk/disk_unix.go`                    | Darwin/Linux `Statfs` probe (`Bavail * Bsize`)                                                                      |
@@ -107,6 +108,26 @@ Disposal removes the workspace directory and its `state.json` record. There is n
 
 A workspace whose record predates the removal (status still `"recyclable"`) is treated as an ordinary workspace: it appears in the sidebar, is polled for git status, receives overlay propagation, counts for spawn branch conflicts, and disposes normally. A spawn can reuse one before the user acts on it — Tier 1 matches any status on the same repo and branch, Tier 2 matches any status that is not `running` — and `prepare()` then discards its uncommitted and untracked files.
 
+Dispose clears the workspace's path, but not always its bytes. The directory is renamed aside to `<workspace id>.disposed-<YYYYMMDD-HHMMSS>` before it is deleted, so a delete that fails partway leaves a labelled remnant beside the live workspaces instead of a directory at a path the next spawn will reuse. A failed delete is never retried and a remnant is never deleted automatically — it is the user's to clean up. A worktree's `.git` file inside the remnant is renamed to `.git.disposed`, so git stops counting the remnant as holding its branch, and the base repo's worktree list is pruned afterwards. A directory that already exists at a new workspace's path makes the spawn fail instead of writing into it: `create`, `CreateLocalRepo`, and `CreateFromWorkspace` refuse it with `workspace path already exists: <path>` before any VCS work, so no create path deletes a directory it did not make.
+
+### Dispose remnants
+
+Two incidents set the rules. On 2026-11-27 disposing `schmux-004` deleted its `.git` file and then failed with `unlinkat .../assets/dashboard: directory not empty`; the next dispose treated the workspace as a zombie, left the non-empty directory at `~/dev/schmux-004`, removed the workspace from state, and reported success. On 2026-11-30 a spawn picked number 004 again — numbers come from state only — `git worktree add` failed with `already exists`, and the spawn's failure cleanup ran `os.RemoveAll` on the leftover directory and deleted it without notice. A failed delete is therefore never retried, and what a dispose leaves behind is a named remnant rather than a directory at a path the next spawn will reuse.
+
+The rename target is `<parent>/<id>.disposed-<YYYYMMDD-HHMMSS>` in the workspace's own parent directory, because a rename cannot cross a volume and `~/dev` and `~/.schmux` are different ones. `moveToRemnant` never replaces an existing directory (`os.Rename` would silently replace an empty one): it takes the first free `-2`, `-3`, … suffix, because the same workspace ID can be disposed twice in one second. After the rename:
+
+- **The delete succeeds**: nothing is left on disk.
+- **The delete fails**: the daemon logs a WARN naming the remnant and continues — the workspace leaves state, dispose succeeds, and nothing is ever retried. The remnant is the user's to clean up.
+- **The rename fails**: dispose returns an error, deletes nothing, and the workspace stays in state, so its number stays reserved.
+
+Three more rules follow from git's worktree bookkeeping. **A remnant must not hold the branch.** Git refuses `git worktree add` for a branch while a registered worktree holds it, even when that worktree's directory has been renamed or has lost its `.git` file, so dispose runs `git worktree prune` against the base repo right after the rename — before the delete, so it happens whether the delete then succeeds or fails. **A remnant's `.git` file must not point at a live workspace.** After the prune, the next worktree created at `<root>/<id>` reuses the admin directory `<base>/.git/worktrees/<id>`, and the remnant's `.git` file still names it, so git commands run inside the remnant would report and change the new workspace's HEAD and index. Dispose therefore renames that file to `.git.disposed` inside the remnant. Full clones keep their `.git` directory; it belongs to the remnant alone. **A zombie has no `.git` to read**, so its base repo is found through the repo entry instead (`findWorktreeBaseForWorkspace`, `internal/workspace/worktree.go:156`).
+
+Sapling keeps its current removal path: a sapling checkout is removed by a configured template command that takes the workspace path, so renaming it first would leave that command looking at the wrong directory.
+
+The other half of the rule is that **no create path may delete a directory it did not make**. `create`, `CreateLocalRepo`, and `CreateFromWorkspace` each check the target path first and fail with `workspace path already exists: <path>` before any VCS work. The check sits before the failure-cleanup `defer` is armed, so that cleanup can only ever remove what the current attempt created — in `CreateFromWorkspace` it also sits before `createBranchFromRef`, so a refused create leaves no new branch behind. `POST /api/workspaces/scan` completes the picture: it adopts every directory in the workspace root that holds a `.git` and a configured origin, so it skips any directory whose name contains `.disposed-` — a full-clone remnant would otherwise come back as a workspace named `<id>.disposed-<timestamp>`.
+
+The behaviors are pinned by Go tests in `internal/workspace/manager_test.go` and `internal/workspace/scan_test.go` (Quick gate): `TestDispose_DeleteFails_LeavesRemnantAndReleasesBranch`, `TestDispose_RenameFails_KeepsWorkspace`, `TestDispose_UnreadableRoot_ReportsRealError`, `TestDispose_ZombieWorktree_ReleasesBranch`, `TestMoveToRemnant_SamePathTwice`, `TestGetOrCreate_RefusesExistingWorkspacePath`, `TestCreateFromWorkspace_RefusesExistingWorkspacePath`, `TestCreateLocalRepo_RefusesExistingWorkspacePath`, and `TestScan_SkipsRemnant`. The user-visible zombie path is also covered at the scenario layer by `test/scenarios/dispose-zombie-nonempty.md`.
+
 ### Shared full-workspace disposal
 
 `internal/disposal.Service.DisposeAll` is the single implementation of "destroy this workspace and everything attached to it". The dashboard's `POST /api/workspaces/{id}/dispose-all` handler and flight disposal both call it; neither keeps its own copy. In order, it:
@@ -123,7 +144,7 @@ Only step 1 runs on the caller's context, so an HTTP client that disconnects can
 
 ### Force purge
 
-`Manager.DisposeForcePurge(ctx, workspaceID)` is the destructive path used by flight disposal. It runs the internal `dispose(force=true, keepLocalBranch=true)` path, so safety checks (active sessions, uncommitted changes, unpushed commits) are bypassed: the directory, workspace state, and every uncommitted file are removed. No branch is touched, local or remote: the `keepLocalBranch` flag skips the `cleanupLocalBranch` step that an ordinary dispose runs to reap a local branch the remote lacks. A build before 2026-11-02 deleted the recorded local branch after the purge; the first live flight dispose on that build deleted a branch the user wanted, and the step was removed.
+`Manager.DisposeForcePurge(ctx, workspaceID)` is the destructive path used by flight disposal. It runs the internal `dispose(force=true, keepLocalBranch=true)` path, so safety checks (active sessions, uncommitted changes, unpushed commits) are bypassed: the directory, workspace state, and every uncommitted file are removed — a delete that fails partway leaves a remnant beside the live workspaces instead. No branch is touched, local or remote: the `keepLocalBranch` flag skips the `cleanupLocalBranch` step that an ordinary dispose runs to reap a local branch the remote lacks. A build before 2026-11-02 deleted the recorded local branch after the purge; the first live flight dispose on that build deleted a branch the user wanted, and the step was removed.
 
 ### Flight ownership
 
@@ -141,7 +162,7 @@ The registration behind a name comes from the owning subsystem's configuration, 
 
 ### Crash recovery
 
-On daemon startup, workspaces stuck in `"disposing"` are retried via `DisposeForce()`. The directory is deleted and the workspace removed from state. If the directory is already gone, or is non-empty and has no VCS metadata (it is then left on disk), only the state record is removed.
+On daemon startup, workspaces stuck in `"disposing"` are retried via `DisposeForce()`. The directory is deleted and the workspace removed from state. If the directory is already gone, only the state record is removed. If it is non-empty and has no VCS metadata (a zombie), it is moved aside to a `<workspace id>.disposed-<timestamp>` remnant and left there untouched.
 
 ---
 
@@ -714,7 +735,9 @@ Example log output:
 - **To change the dashboard control for `min_free_disk_space_mib`**: edit `assets/dashboard/src/routes/config/AdvancedTab.tsx` (the control lives there, not in `WorkspacesTab.tsx`). Local digit-only edit string, commit only on blur or Enter, empty commits `0`. Server-side validation is the authoritative backstop.
 - **To give a subsystem its own workspace**: register a `DedicatedRegistration` (repo URL, branch, label) for a name of your own at daemon start and on every config change, call `EnsureDedicated` to get the workspace, start your agent in it, and track the agent's session ID — never a workspace ID. The mechanism is per-name and holds many names at once, so each subsystem picks its own prefix (`client-performance`, `build-monitor/…`) and reconciles its prefix with `RegisteredDedicated` at startup. Files: `internal/workspace/dedicated.go` (the manager calls), `internal/state/state.go` (the `Dedicated` field and `FindDedicatedWorkspace`), `internal/dashboard/handlers_sessions.go` (the `dedicated` field in the sessions payload).
 - **To change the dedicated-workspace mechanism**: edit `internal/workspace/dedicated.go` and `internal/workspace/dedicated_test.go`. The behaviors worth protecting are pinned by `TestGetOrCreate_SkipsDedicatedWorkspace` (an ordinary spawn never takes a named workspace), `TestEnsureDedicated_ConcurrentCallsCreateOne` (two concurrent calls make one workspace), `TestEnsureDedicated_ReusedNumberNeverReturned` (a freed number never comes back with the name), `TestRegisterDedicated_RepoChangeRemovesName` (a repo change unstamps the old workspace), and `TestUnregisterDedicated_KeepsWorkspace` (unregistering keeps the user's files).
-- **To add a new disposal mode**: add a method on `internal/workspace/manager.go` next to `Dispose`, `DisposeForce`, and `DisposeForcePurge`, all of which run the shared `dispose(ctx, workspaceID, force, keepLocalBranch)`. There is no `skipRecycling` parameter any more — dispose always deletes.
+- **To add a new disposal mode**: add a method on `internal/workspace/manager.go` next to `Dispose`, `DisposeForce`, and `DisposeForcePurge`, all of which run the shared `dispose(ctx, workspaceID, force, keepLocalBranch)`. There is no `skipRecycling` parameter any more — dispose always clears the workspace's path.
+- **To add a new create path**: call `m.ensureWorkspacePathFree(workspacePath)` right after the path is computed and before the failure-cleanup `defer` is armed. It returns `workspace path already exists: <path>` and does nothing else, so the cleanup can only ever remove what the attempt made.
+- **To change the remnant name**: edit `remnantMarker` in `internal/workspace/manager.go`. `internal/workspace/scan.go` skips on the same constant, so the scan stays in sync automatically.
 
 ## Gotchas
 
@@ -743,3 +766,8 @@ Example log output:
 - **`recycle_workspaces` in an existing `config.json` is ignored on load.** Config parsing does not reject unknown fields, so a config written while the flag existed still loads — the key is simply dead.
 - **The retired purge endpoints return 404.** `DELETE /api/workspaces/{id}/purge`, `DELETE /api/workspaces/purge`, and `GET /api/workspaces/recyclable` were removed with the feature.
 - **A leftover `"recyclable"` record is an ordinary workspace.** No code recognizes that status any more, so such a record is listed, polled, and reused like any other. `TestDispose_LeftoverRecyclableRecordIsDeleted` and `TestGetOrCreate_BranchReuse_PromotesLeftoverRecyclableRecord` in `internal/workspace` pin that behavior.
+- **A remnant's `.git` file names a directory the next workspace will reuse.** `git worktree add` for the freed ID reuses `<base>/.git/worktrees/<id>`, so a remnant left with its original `.git` file points git at the new workspace's HEAD and index. Dispose renames it to `.git.disposed`.
+- **A failed delete is never retried, and a remnant is never deleted automatically.** Deleting a remnant is the user's decision; the daemon only renames it aside.
+- **`moveToRemnant` never replaces an existing directory.** `os.Rename` over an empty directory succeeds silently, so the helper takes the first free `-2`, `-3`, … suffix instead.
+- **A directory already at a workspace path fails the spawn; it is never reused.** `create`, `CreateLocalRepo`, and `CreateFromWorkspace` refuse it. The check must stay ahead of the cleanup `defer`, or that cleanup deletes the pre-existing directory.
+- **Scan adopts directories, not state records.** Any directory in the workspace root with a `.git` and a configured origin is adopted, so a remnant would reappear as a workspace. `internal/workspace/scan.go` skips names containing `.disposed-`.

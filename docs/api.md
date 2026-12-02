@@ -319,15 +319,15 @@ Notes:
 
 ### POST /api/workspaces/scan
 
-Scans workspace directory and reconciles state.
+Scans workspace directory and reconciles state. Directories whose name contains `.disposed-` are remnants left by dispose and are never added, even when they hold a git clone.
 
-Response:
+Response: the workspaces added and removed, and the workspaces whose branch or repo changed (`old`/`new` pairs).
 
 ```json
 {
-  "added": 0,
-  "removed": 0,
-  "updated": 0
+  "added": [],
+  "removed": [],
+  "updated": []
 }
 ```
 
@@ -566,6 +566,8 @@ Both target-based and command-based spawns trigger an immediate WebSocket broadc
 Workspace preparation: when reusing an existing workspace for a new spawn, the server fetches once, runs `git checkout -- .` and `git clean -fd` to discard local changes, switches branches, then rebases onto the fetched `origin/<branch>` ref. Preparation holds the workspace's exclusive mutation lock, which prevents VCS status refreshes from running Git commands against the checkout at the same time. The explicit remote-tracking ref keeps preparation independent of the transient `FETCH_HEAD` file used by concurrent status fetches. If the checkout fails due to a stale `index.lock` (common when a previous git process was killed), the lock is automatically removed and the operation is retried. Workspaces with an empty tree (e.g. local repos with only an `--allow-empty` initial commit) skip the checkout step.
 
 Branch namespace pre-check: before any worktree-add or checkout runs, the server validates that the requested branch name does not collide with an existing ref's namespace. Git stores branches as files under `refs/heads/`, so `review` and `review/websocket` cannot coexist. When a collision is detected, the spawn fails fast with an actionable per-result error like `branch "review/websocket" cannot be created: branch "review" already exists and blocks the "review/" namespace; delete or rename branch "review" first` — instead of git's downstream `fatal: 'refs/heads/review' exists; cannot create 'refs/heads/review/websocket'`. Both directions are detected (parent prefix and descendant).
+
+Existing workspace directory: when a spawn creates a new workspace (for a repo, from an existing workspace with `new_branch`, or for a `local:` repo) and a directory already exists at the new workspace's path, the spawn fails with a per-result error containing `workspace path already exists: <path>` (a spawn from an existing workspace prefixes it with `failed to create workspace from source:`). The check runs before any VCS work, so no branch is created and the existing directory is left untouched.
 
 Auto-sync from default branch: after preparing a freshly created or reused workspace, the server runs `LinearSyncFromDefault` so the branch starts at the latest `origin/<defaultBranch>` tip. This is skipped for the default branch itself, `local:` repos, non-git VCS, and branches that exist on origin — a published branch's sync point is `origin/<branch>` (prepare already rebased onto it), and rebasing it onto the default would rewrite pushed history and diverge the local copy from the remote. Conflicts and errors are logged but do not fail the spawn — the user can resolve them later via the existing Sync from Main UI.
 
@@ -1068,7 +1070,9 @@ Dispose a workspace (fails if workspace has active sessions). Sets workspace sta
 
 After filesystem cleanup, the daemon logs whether the workspace directory is gone, remains on disk, or could not be inspected. This diagnosis accompanies the existing `disposed` log line.
 
-When the workspace directory exists but has no valid VCS metadata (a "zombie" state, e.g. after a partial `git worktree remove`), the disposal skips the safety check. It attempts to remove the directory only if empty (`os.Remove`), cleans up state, and returns success. If the directory is non-empty, the workspace is still removed from state but the directory is left on disk for manual cleanup. Zombie handling is scoped to disposal only — zombie workspaces participate normally in workspace reuse during spawning.
+Git workspace directories are moved aside before they are deleted: the directory is renamed to a sibling named `<workspace id>.disposed-<YYYYMMDD-HHMMSS>` (daemon local time), a worktree's `.git` file inside it is renamed to `.git.disposed`, and the renamed directory is then deleted. If the delete fails partway, whatever survives stays in that remnant directory for manual cleanup; the failure is logged, the workspace is removed from state, and the dispose succeeds. A failed delete is never retried. The base repo's worktree list is pruned afterwards, so the remnant does not hold the workspace's branch. If a remnant of that name already exists, the first free `-2`, `-3`, … suffix is appended; an existing directory is never replaced. If the rename itself fails, the dispose returns an error, deletes nothing, and the workspace stays in state.
+
+When the workspace directory exists but has no valid VCS metadata (a "zombie" state, e.g. after a partial `git worktree remove`), the disposal skips the safety check. An empty directory is removed (`os.Remove`). A non-empty directory is renamed to a `<workspace id>.disposed-<YYYYMMDD-HHMMSS>` remnant (with the same `-2`, `-3`, … suffix when that name is taken) and left there untouched for manual cleanup; if that rename fails, the dispose returns an error and the workspace stays in state. The base repo's worktree list is then pruned, releasing the workspace's branch. Zombie handling is scoped to disposal only — zombie workspaces participate normally in workspace reuse during spawning.
 
 Response:
 

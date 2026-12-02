@@ -477,9 +477,16 @@ func TestDispose_ZombieWorkspace_NonEmptyDir(t *testing.T) {
 		t.Error("zombie workspace should be removed from state")
 	}
 
-	// Non-empty directory should still exist
-	if _, err := os.Stat(workspacePath); os.IsNotExist(err) {
-		t.Error("non-empty zombie directory should NOT be deleted")
+	// Non-empty directory is moved aside to one remnant, not deleted
+	if _, err := os.Stat(workspacePath); !os.IsNotExist(err) {
+		t.Errorf("zombie directory should be gone from its original path, stat err = %v", err)
+	}
+	remnants, err := filepath.Glob(workspacePath + ".disposed-*")
+	if err != nil || len(remnants) != 1 {
+		t.Fatalf("remnants = %v, err = %v; want exactly one", remnants, err)
+	}
+	if info, err := os.Stat(filepath.Join(remnants[0], ".schmux", "events")); err != nil || !info.IsDir() {
+		t.Errorf("remnant should hold .schmux/events, stat err = %v", err)
 	}
 }
 
@@ -2070,4 +2077,271 @@ func TestSetOwnerFlightAndOwnedWorkspace(t *testing.T) {
 	if err := mgr.SetOwnerFlight("ws-missing", "fl-abc"); err == nil || !strings.Contains(err.Error(), "workspace not found") {
 		t.Errorf("SetOwnerFlight(missing) error = %v", err)
 	}
+}
+
+// newRemnantTestManager builds a manager over a real git repo, with workspaces
+// under <tmp>/workspaces so tests can change that directory's permissions.
+func newRemnantTestManager(t *testing.T) (*Manager, state.StateStore, string, string) {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not available")
+	}
+	tmpDir := t.TempDir()
+	statePath := filepath.Join(tmpDir, "state.json")
+	st := state.New(statePath, nil)
+	repoDir := gitTestWorkTree(t)
+
+	cfg := &config.Config{}
+	cfg.WorkspacePath = filepath.Join(tmpDir, "workspaces")
+	cfg.WorktreeBasePath = filepath.Join(tmpDir, "repos")
+	if err := os.MkdirAll(cfg.WorkspacePath, 0755); err != nil {
+		t.Fatal(err)
+	}
+	m := New(cfg, st, repo.New(cfg, st, nil), statePath, testLogger())
+	seedRepos(t, st, []state.Repo{testRepoWithBarePath(t, "test", repoDir)})
+	return m, st, repoDir, cfg.WorkspacePath
+}
+
+// worktreeListed reports whether git's worktree list in base still names a
+// worktree whose directory is called name.
+func worktreeListed(t *testing.T, base, name string) bool {
+	t.Helper()
+	for _, line := range strings.Split(runGitOut(t, base, "worktree", "list", "--porcelain"), "\n") {
+		if strings.HasPrefix(line, "worktree ") && filepath.Base(strings.TrimPrefix(line, "worktree ")) == name {
+			return true
+		}
+	}
+	return false
+}
+
+func remnantsOf(t *testing.T, path string) []string {
+	t.Helper()
+	matches, err := filepath.Glob(path + remnantMarker + "*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return matches
+}
+
+func plantDir(t *testing.T, dir string) {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, dir, "keep.txt", "planted")
+}
+
+func assertPlanted(t *testing.T, dir string) {
+	t.Helper()
+	got, err := os.ReadFile(filepath.Join(dir, "keep.txt"))
+	if err != nil || string(got) != "planted" {
+		t.Errorf("planted file = %q, %v; want \"planted\"", got, err)
+	}
+}
+
+func TestGetOrCreate_RefusesExistingWorkspacePath(t *testing.T) {
+	t.Parallel()
+	m, st, repoDir, workspacesDir := newRemnantTestManager(t)
+	target := filepath.Join(workspacesDir, "test-001")
+	plantDir(t, target)
+
+	_, err := m.GetOrCreate(context.Background(), repoDir, "refused-branch")
+	if err == nil || !strings.Contains(err.Error(), "workspace path already exists: "+target) {
+		t.Fatalf("err = %v, want workspace path already exists: %s", err, target)
+	}
+	assertPlanted(t, target)
+	if got := st.GetWorkspaces(); len(got) != 0 {
+		t.Errorf("stored workspaces = %d, want 0", len(got))
+	}
+}
+
+func TestCreateFromWorkspace_RefusesExistingWorkspacePath(t *testing.T) {
+	t.Parallel()
+	m, _, repoDir, workspacesDir := newRemnantTestManager(t)
+	ctx := context.Background()
+	source, err := m.GetOrCreate(ctx, repoDir, "source-branch")
+	if err != nil {
+		t.Fatalf("GetOrCreate source failed: %v", err)
+	}
+	target := filepath.Join(workspacesDir, "test-002")
+	plantDir(t, target)
+
+	_, err = m.CreateFromWorkspace(ctx, source.ID, "feature-from-ws")
+	if err == nil || !strings.Contains(err.Error(), "workspace path already exists: "+target) {
+		t.Fatalf("err = %v, want workspace path already exists: %s", err, target)
+	}
+	assertPlanted(t, target)
+	if out := runGitOut(t, source.Path, "branch", "--list", "feature-from-ws"); strings.TrimSpace(out) != "" {
+		t.Errorf("branch feature-from-ws was created: %q", out)
+	}
+}
+
+func TestCreateLocalRepo_RefusesExistingWorkspacePath(t *testing.T) {
+	t.Parallel()
+	m, _, _, workspacesDir := newRemnantTestManager(t)
+	target := filepath.Join(workspacesDir, "localproj-001")
+	plantDir(t, target)
+
+	_, err := m.CreateLocalRepo(context.Background(), "localproj", "main")
+	if err == nil || !strings.Contains(err.Error(), "workspace path already exists: "+target) {
+		t.Fatalf("err = %v, want workspace path already exists: %s", err, target)
+	}
+	assertPlanted(t, target)
+}
+
+func TestDispose_DeleteFails_LeavesRemnantAndReleasesBranch(t *testing.T) {
+	t.Parallel()
+	m, st, repoDir, _ := newRemnantTestManager(t)
+	ctx := context.Background()
+	const branch = "special/branch-name"
+	ws, err := m.GetOrCreate(ctx, repoDir, branch)
+	if err != nil {
+		t.Fatalf("GetOrCreate failed: %v", err)
+	}
+	base, err := m.findWorktreeBaseForWorkspace(*ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// A read-only subfolder makes the delete fail partway.
+	locked := filepath.Join(ws.Path, "locked")
+	plantDir(t, locked)
+	if err := os.Chmod(locked, 0555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		for _, r := range remnantsOf(t, ws.Path) {
+			os.Chmod(filepath.Join(r, "locked"), 0755)
+		}
+	})
+
+	if err := m.DisposeForce(ctx, ws.ID); err != nil {
+		t.Fatalf("DisposeForce() = %v, want nil", err)
+	}
+	if _, err := os.Stat(ws.Path); !os.IsNotExist(err) {
+		t.Errorf("workspace path still exists, stat err = %v", err)
+	}
+	remnants := remnantsOf(t, ws.Path)
+	if len(remnants) != 1 {
+		t.Fatalf("remnants = %v, want exactly one", remnants)
+	}
+	assertPlanted(t, filepath.Join(remnants[0], "locked"))
+	if _, err := os.Lstat(filepath.Join(remnants[0], ".git")); !os.IsNotExist(err) {
+		t.Errorf("remnant still has .git, lstat err = %v", err)
+	}
+	if _, found := st.GetWorkspace(ws.ID); found {
+		t.Error("workspace still in state")
+	}
+	if worktreeListed(t, base, filepath.Base(ws.Path)) {
+		t.Error("git still lists the disposed worktree")
+	}
+
+	again, err := m.GetOrCreate(ctx, repoDir, branch)
+	if err != nil {
+		t.Fatalf("GetOrCreate after dispose failed: %v", err)
+	}
+	if again.ID != ws.ID || again.Branch != branch {
+		t.Errorf("new workspace = %s on %s, want %s on %s", again.ID, again.Branch, ws.ID, branch)
+	}
+}
+
+func TestDispose_RenameFails_KeepsWorkspace(t *testing.T) {
+	t.Parallel()
+	m, st, repoDir, workspacesDir := newRemnantTestManager(t)
+	ctx := context.Background()
+	ws, err := m.GetOrCreate(ctx, repoDir, "rename-fails")
+	if err != nil {
+		t.Fatalf("GetOrCreate failed: %v", err)
+	}
+
+	if err := os.Chmod(workspacesDir, 0555); err != nil {
+		t.Fatal(err)
+	}
+	err = m.DisposeForce(ctx, ws.ID)
+	os.Chmod(workspacesDir, 0755)
+
+	if err == nil {
+		t.Fatal("DisposeForce() = nil, want an error")
+	}
+	if _, found := st.GetWorkspace(ws.ID); !found {
+		t.Error("workspace removed from state")
+	}
+	if _, err := os.Stat(filepath.Join(ws.Path, ".git")); err != nil {
+		t.Errorf("workspace .git gone: %v", err)
+	}
+	if r := remnantsOf(t, ws.Path); len(r) != 0 {
+		t.Errorf("remnants = %v, want none", r)
+	}
+}
+
+func TestDispose_UnreadableRoot_ReportsRealError(t *testing.T) {
+	t.Parallel()
+	m, _, repoDir, workspacesDir := newRemnantTestManager(t)
+	ctx := context.Background()
+	ws, err := m.GetOrCreate(ctx, repoDir, "unreadable-root")
+	if err != nil {
+		t.Fatalf("GetOrCreate failed: %v", err)
+	}
+
+	if err := os.Chmod(workspacesDir, 0); err != nil {
+		t.Fatal(err)
+	}
+	err = m.DisposeForce(ctx, ws.ID)
+	os.Chmod(workspacesDir, 0755)
+
+	if err == nil || !strings.Contains(err.Error(), "permission denied") {
+		t.Errorf("DisposeForce() = %v, want a permission denied error", err)
+	}
+}
+
+func TestMoveToRemnant_SamePathTwice(t *testing.T) {
+	t.Parallel()
+	m := New(&config.Config{}, state.New(filepath.Join(t.TempDir(), "state.json"), nil), nil, "", testLogger())
+	path := filepath.Join(t.TempDir(), "ws-001")
+
+	plantDir(t, path)
+	first, err := m.moveToRemnant(path)
+	if err != nil {
+		t.Fatalf("first moveToRemnant() = %v", err)
+	}
+	plantDir(t, path)
+	second, err := m.moveToRemnant(path)
+	if err != nil {
+		t.Fatalf("second moveToRemnant() = %v", err)
+	}
+	if first == second {
+		t.Fatalf("both moves returned %s", first)
+	}
+	assertPlanted(t, first)
+	assertPlanted(t, second)
+}
+
+func TestDispose_ZombieWorktree_ReleasesBranch(t *testing.T) {
+	t.Parallel()
+	m, _, repoDir, _ := newRemnantTestManager(t)
+	ctx := context.Background()
+	ws, err := m.GetOrCreate(ctx, repoDir, "special/zombie-branch")
+	if err != nil {
+		t.Fatalf("GetOrCreate failed: %v", err)
+	}
+	base, err := m.findWorktreeBaseForWorkspace(*ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(ws.Path, ".git")); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, ws.Path, "keep.txt", "planted")
+
+	if err := m.Dispose(ctx, ws.ID); err != nil {
+		t.Fatalf("Dispose() = %v, want nil", err)
+	}
+	if worktreeListed(t, base, filepath.Base(ws.Path)) {
+		t.Error("git still lists the zombie worktree")
+	}
+	remnants := remnantsOf(t, ws.Path)
+	if len(remnants) != 1 {
+		t.Fatalf("remnants = %v, want exactly one", remnants)
+	}
+	assertPlanted(t, remnants[0])
 }

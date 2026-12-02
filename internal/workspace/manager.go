@@ -610,6 +610,55 @@ func (m *Manager) createFresh(ctx context.Context, repoURL, branch, label string
 	return w, nil
 }
 
+// remnantMarker separates a workspace ID from the timestamp in the name of a
+// directory that dispose moved aside: <id>.disposed-<YYYYMMDD-HHMMSS>.
+const remnantMarker = ".disposed-"
+
+// moveToRemnant renames a workspace directory to a sibling remnant name and
+// returns the new path. A name already on disk is never replaced (os.Rename
+// would silently overwrite an empty directory); the next free "-N" suffix is
+// used instead, since the same workspace ID can be disposed twice in a second.
+func (m *Manager) moveToRemnant(path string) (string, error) {
+	base := path + remnantMarker + time.Now().Format("20060102-150405")
+	target := ""
+	for n := 1; n <= 100; n++ {
+		candidate := base
+		if n > 1 {
+			candidate = fmt.Sprintf("%s-%d", base, n)
+		}
+		_, err := os.Lstat(candidate)
+		if os.IsNotExist(err) {
+			target = candidate
+			break
+		}
+		if err != nil {
+			return "", fmt.Errorf("failed to check remnant path %s: %w", candidate, err)
+		}
+	}
+	if target == "" {
+		return "", fmt.Errorf("no free remnant name for %s", base)
+	}
+	if err := os.Rename(path, target); err != nil {
+		return "", err
+	}
+	m.logger.Info("moved workspace aside", "from", path, "to", target)
+	return target, nil
+}
+
+// ensureWorkspacePathFree refuses a workspace path that already exists on
+// disk. Schmux has no record of what such a directory holds, so creation must
+// not proceed into it, and its failure cleanup must never delete it.
+func (m *Manager) ensureWorkspacePathFree(path string) error {
+	_, err := os.Lstat(path)
+	if err == nil {
+		return fmt.Errorf("workspace path already exists: %s", path)
+	}
+	if os.IsNotExist(err) {
+		return nil
+	}
+	return fmt.Errorf("failed to check workspace path %s: %w", path, err)
+}
+
 // ensureDiskAvailable verifies that the disk containing path has at least
 // the configured minimum free disk space. It is a no-op when the configured
 // threshold is zero. When the threshold is positive and the disk cannot be
@@ -642,6 +691,9 @@ func (m *Manager) create(ctx context.Context, repoURL, branch, label string) (*s
 
 	// Create full path
 	workspacePath := filepath.Join(m.config.GetWorkspacePath(), workspaceID)
+	if err := m.ensureWorkspacePathFree(workspacePath); err != nil {
+		return nil, err
+	}
 
 	// Preflight disk checks before any VCS work. Both roots are checked
 	// independently because they may live on different volumes.
@@ -813,6 +865,9 @@ func (m *Manager) CreateLocalRepo(ctx context.Context, repoName, branch string) 
 
 	// Create full path
 	workspacePath := filepath.Join(m.config.GetWorkspacePath(), workspaceID)
+	if err := m.ensureWorkspacePathFree(workspacePath); err != nil {
+		return nil, err
+	}
 
 	// Preflight disk check on the workspace directory. Local repos do not
 	// use a managed repo base, so only one root is checked.
@@ -1420,12 +1475,25 @@ func (m *Manager) dispose(ctx context.Context, workspaceID string, force bool, k
 
 	if dirExists {
 		if !vcsExists {
-			// Zombie workspace: try to remove empty directory only.
-			// os.Remove fails if directory is non-empty — this is intentional.
-			if err := os.Remove(w.Path); err != nil {
-				m.logger.Warn("zombie workspace directory not empty, leaving on disk", "id", workspaceID, "path", w.Path, "err", err)
-			} else {
+			// Zombie workspace: remove an empty directory. A non-empty one
+			// holds files schmux cannot vouch for, so it is moved aside as a
+			// remnant, untouched, and never deleted.
+			if err := os.Remove(w.Path); err == nil {
 				m.logger.Info("removed empty zombie workspace directory", "path", w.Path)
+			} else {
+				remnant, err := m.moveToRemnant(w.Path)
+				if err != nil {
+					return fmt.Errorf("failed to move zombie workspace aside: %w", err)
+				}
+				m.logger.Info("zombie workspace directory moved aside", "id", workspaceID, "path", remnant)
+			}
+			// A worktree whose .git file is gone is still registered in the
+			// base repo and holds its branch until pruned. The base is found
+			// through the repo entry, since the workspace has no .git to read.
+			if base, err := m.findWorktreeBaseForWorkspace(w); err == nil {
+				if err := backend.PruneStale(ctx, base); err != nil {
+					m.logger.Warn("failed to prune worktrees", "err", err)
+				}
 			}
 		} else if w.VCS == "sapling" {
 			if err := backend.RemoveWorkspace(ctx, w.Path); err != nil {
@@ -1435,24 +1503,27 @@ func (m *Manager) dispose(ctx context.Context, workspaceID string, force bool, k
 				}
 			}
 		} else {
+			// Resolve the base before the rename: it reads the worktree's .git file.
 			worktreeBasePath, worktreeBaseErr := m.findWorktreeBaseForWorkspace(w)
-			if isWorktree(w.Path) {
-				if worktreeBaseErr != nil {
-					m.logger.Warn("could not find worktree base, falling back to rm", "err", worktreeBaseErr)
-					if err := os.RemoveAll(w.Path); err != nil {
-						return fmt.Errorf("failed to delete workspace directory: %w", err)
-					}
-				} else {
-					if err := backend.RemoveWorkspace(ctx, w.Path); err != nil {
-						return fmt.Errorf("failed to remove worktree: %w", err)
-					}
+
+			// Move the directory aside before deleting it, so a delete that
+			// fails partway leaves a labelled remnant instead of a directory
+			// at the workspace's path. A failed delete is never retried.
+			remnant, err := m.moveToRemnant(w.Path)
+			if err != nil {
+				return fmt.Errorf("failed to move workspace aside: %w", err)
+			}
+			if isWorktree(remnant) {
+				// After prune, a new worktree at the old path reuses the admin
+				// directory this .git file names; git run in the remnant would
+				// then act on that new workspace.
+				gitFile := filepath.Join(remnant, ".git")
+				if err := os.Rename(gitFile, gitFile+".disposed"); err != nil {
+					m.logger.Warn("failed to neutralize remnant .git file", "path", gitFile, "err", err)
 				}
-			} else {
-				if err := backend.RemoveWorkspace(ctx, w.Path); err != nil {
-					if rmErr := os.RemoveAll(w.Path); rmErr != nil {
-						return fmt.Errorf("failed to delete workspace directory: %w", rmErr)
-					}
-				}
+			}
+			if err := os.RemoveAll(remnant); err != nil {
+				m.logger.Warn("workspace remnant left on disk", "id", workspaceID, "path", remnant, "err", err)
 			}
 
 			if worktreeBaseErr == nil {
@@ -1542,6 +1613,14 @@ func (m *Manager) CreateFromWorkspace(ctx context.Context, sourceWorkspaceID, ne
 		return nil, fmt.Errorf("repo URL not found in config: %s", source.Repo)
 	}
 
+	// Hold the repo lock from number selection until the workspace is saved,
+	// as GetOrCreate does. Without it a concurrent spawn on this repo can pick
+	// the same number, create the directory first, and then have this call's
+	// failure cleanup delete that live workspace.
+	lock := m.repoLock(source.Repo)
+	lock.Lock()
+	defer lock.Unlock()
+
 	// 5. Find the next available workspace number
 	workspaces := m.getWorkspacesForRepo(source.Repo)
 	nextNum := findNextWorkspaceNumber(workspaces)
@@ -1551,6 +1630,9 @@ func (m *Manager) CreateFromWorkspace(ctx context.Context, sourceWorkspaceID, ne
 
 	// 7. Create full path
 	workspacePath := filepath.Join(m.config.GetWorkspacePath(), workspaceID)
+	if err := m.ensureWorkspacePathFree(workspacePath); err != nil {
+		return nil, err
+	}
 
 	// Preflight disk checks before any VCS work.
 	if err := m.ensureDiskAvailable("workspace directory", m.config.GetWorkspacePath()); err != nil {

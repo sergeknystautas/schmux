@@ -6,12 +6,13 @@ directory on disk), and whose directory still contains non-VCS files (for
 example `.schmux/events` session transcripts), should still be disposable
 from the dashboard. Because schmux does not know what the leftover files
 represent, it refuses to destroy them: disposal removes the workspace from
-schmux's state but the directory is left on disk for manual cleanup.
+schmux's state and moves the directory to a visible sibling named
+`<workspace id>.disposed-<timestamp>`, untouched, for manual cleanup.
 
 The user opens the workspace header menu, clicks "Dispose workspace", and
 confirms the action. The disposal should succeed — the workspace disappears
-from the dashboard and is removed from state — but the directory and its
-surviving files remain on disk exactly as they were.
+from the dashboard and is removed from state — and the surviving files sit
+unchanged in the remnant directory.
 
 ## Preconditions
 
@@ -25,5 +26,5 @@ surviving files remain on disk exactly as they were.
 - Confirming the disposal returns a 200 OK response
 - GET /api/sessions no longer includes the disposed workspace's sessions
 - GET /api/workspaces no longer includes the disposed workspace
-- The workspace directory still exists on disk
-- The non-VCS files inside the directory are still present and unchanged
+- The workspace directory no longer exists at its original path
+- Exactly one `<workspace id>.disposed-*` sibling exists, and the non-VCS files inside it are present and unchanged

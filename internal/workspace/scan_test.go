@@ -82,6 +82,34 @@ func TestScan_AddNewWorkspace(t *testing.T) {
 	}
 }
 
+// TestScan_SkipsRemnant tests that a dispose remnant holding a full clone of a
+// configured repo is not adopted as a workspace.
+func TestScan_SkipsRemnant(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not available")
+	}
+
+	tmpDir := t.TempDir()
+	statePath := filepath.Join(tmpDir, "state.json")
+	repoDir := gitTestWorkTree(t)
+	runGit(t, tmpDir, "clone", "-q", repoDir, filepath.Join(tmpDir, "test-001"+remnantMarker+"20261127-232344"))
+
+	cfg := &config.Config{}
+	cfg.WorkspacePath = tmpDir
+	st := state.New(statePath, nil)
+	seedRepos(t, st, []state.Repo{{Name: "test", URL: repoDir}})
+	m := New(cfg, st, repo.New(cfg, st, nil), statePath, testLogger())
+
+	result, err := m.Scan()
+	if err != nil {
+		t.Fatalf("Scan() error = %v", err)
+	}
+	if len(result.Added) != 0 {
+		t.Errorf("added = %v, want none", result.Added)
+	}
+}
+
 // TestScan_RemoveMissingWorkspace tests that workspaces missing from filesystem are removed.
 func TestScan_RemoveMissingWorkspace(t *testing.T) {
 	t.Parallel()

@@ -38,7 +38,9 @@ func (m *Manager) Scan() (ScanResult, error) {
 	}
 
 	for _, entry := range entries {
-		if !entry.IsDir() {
+		// Remnants left by dispose may still hold a full clone's .git; they
+		// are never workspaces.
+		if !entry.IsDir() || strings.Contains(entry.Name(), remnantMarker) {
 			continue
 		}
 

@@ -84,13 +84,20 @@ test.describe.serial('Dispose a zombie workspace whose directory still has files
     expect(found).toBeUndefined();
   });
 
-  test('zombie directory is still present on disk', async () => {
-    const stat = await fs.stat(workspaceDir);
-    expect(stat.isDirectory()).toBe(true);
+  test('zombie directory no longer exists at its original path', async () => {
+    await expect(fs.lstat(workspaceDir)).rejects.toThrow();
   });
 
-  test('leftover files are preserved unchanged', async () => {
-    const content = await fs.readFile(path.join(workspaceDir, leftoverRelPath), 'utf-8');
+  test('leftover files are preserved unchanged in the one remnant', async () => {
+    const workspacesDir = path.dirname(workspaceDir);
+    const remnants = (await fs.readdir(workspacesDir)).filter((n) =>
+      n.startsWith(`${workspaceId}.disposed-`)
+    );
+    expect(remnants).toHaveLength(1);
+    const content = await fs.readFile(
+      path.join(workspacesDir, remnants[0], leftoverRelPath),
+      'utf-8'
+    );
     expect(content).toBe(leftoverContent);
   });
 });
