@@ -40,3 +40,8 @@ bach-godot-004 session on 2026-09-10 (UTC). Retains original IDs and timestamps,
 launch input, three `heartbeat: true` events with distinct event IDs and a shared
 parent tool ID, and the terminal notification. Unrelated envelope fields are
 omitted. The test adds a synthetic user message to open the turn.
+
+`antigravity/`: cut from `review/antigravity-chat-probe/captures/` (`agy` 1.5.25, ACP v1), with
+`_meta.antigravity` and `available_commands_update` lines removed. A handshake error, a
+non-`cancelled` error stop reason, and a non-permission server request are hand-written from the
+schema and the spec's E6 in `acp.test.ts`.

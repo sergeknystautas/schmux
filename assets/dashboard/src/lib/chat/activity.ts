@@ -32,7 +32,8 @@ export type OperationKind =
   | 'codex-hook' // Codex hook/started / hook/completed
   | 'codex-agent' // Codex collabAgentToolCall target
   | 'codex-control' // Codex collaboration control call
-  | 'codex-retry'; // Codex error willRetry
+  | 'codex-retry' // Codex error willRetry
+  | 'acp-tool'; // Antigravity tool_call / tool_call_update
 
 export interface Operation {
   // Stable identity: (namespace, id) makes the type unique within the session.

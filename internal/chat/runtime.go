@@ -617,7 +617,7 @@ func controlsInInput(inputPath string, currentLifetime []Record) (map[int]bool, 
 func extractControlRequestID(line []byte, protocol string) string {
 	var v struct {
 		Type     string          `json:"type"`
-		ID       *int            `json:"id"`
+		ID       json.RawMessage `json:"id"`
 		Method   string          `json:"method"`
 		Response json.RawMessage `json:"response"`
 	}
@@ -633,9 +633,11 @@ func extractControlRequestID(line []byte, protocol string) string {
 			return resp.RequestID
 		}
 	case protocol == ProtocolCodex && v.Method == "":
-		if v.ID != nil {
-			return strconv.Itoa(*v.ID)
+		if id, ok := acpNumericID(v.ID); ok {
+			return strconv.Itoa(id)
 		}
+	case protocol == ProtocolAntigravity && v.Method == "":
+		return acpIDText(v.ID)
 	}
 	return ""
 }
@@ -806,7 +808,7 @@ func (r *Runtime) feedUnfedHeldLocked(rec Record) {
 }
 
 // dispatchUserMessageLocked encodes a single user record into a harness
-// input line, appends a Claude dispatch marker before writing, and only
+// input line, appends a dispatch marker (Claude and Antigravity) before writing, and only
 // commits the protocol's active state once the input append succeeds.
 // Returns held=true when the protocol cannot take the line yet, so the
 // runtime can re-queue the record; the original record is not consumed.
@@ -824,7 +826,7 @@ func (r *Runtime) dispatchUserMessageLocked(rec Record) (held bool, err error) {
 	if err != nil {
 		return true, err
 	}
-	if err := r.appendClaudeDispatchIntentLocked(rec.ID); err != nil {
+	if err := r.appendDispatchIntentLocked(rec.ID); err != nil {
 		return true, err
 	}
 	if err := r.appendInput(line); err != nil {
@@ -834,13 +836,15 @@ func (r *Runtime) dispatchUserMessageLocked(rec Record) (held bool, err error) {
 	return false, nil
 }
 
-// appendClaudeDispatchIntentLocked writes a user_message_dispatch marker
-// for id the first time and remembers the id so a retried dispatch reuses
-// it. A retry that already has an intent marker is a no-op: the marker
-// was appended before the input write, and rebuild reconciles it against
-// the matching encoded input line. Caller holds r.mu.
-func (r *Runtime) appendClaudeDispatchIntentLocked(id string) error {
-	if r.proto.Name() != ProtocolClaude {
+// appendDispatchIntentLocked writes a user_message_dispatch marker for id
+// the first time and remembers the id so a retried dispatch reuses it. Only
+// Claude and Antigravity use markers: Antigravity sends no turn-started line,
+// so the marker is what opens its turn. A retry that already has an intent
+// marker is a no-op: the marker was appended before the input write, and
+// rebuild reconciles it against the matching encoded input line. Caller holds
+// r.mu.
+func (r *Runtime) appendDispatchIntentLocked(id string) error {
+	if name := r.proto.Name(); name != ProtocolClaude && name != ProtocolAntigravity {
 		return nil
 	}
 	if _, ok := r.dispatchIntents[id]; ok {

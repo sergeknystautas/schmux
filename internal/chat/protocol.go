@@ -11,8 +11,9 @@ import (
 // Protocol names, as written in descriptor chat.protocol and persisted on
 // state.Session.ChatProtocol.
 const (
-	ProtocolClaude = "claude-stream-json"
-	ProtocolCodex  = "codex-app-server"
+	ProtocolClaude      = "claude-stream-json"
+	ProtocolCodex       = "codex-app-server"
+	ProtocolAntigravity = "antigravity-acp"
 )
 
 // ErrNotAddressable is returned by an encoder when the harness cannot take
@@ -51,9 +52,9 @@ type Protocol interface {
 
 	// Observe updates addressing state from one recorded output line and
 	// returns any follow-up lines the handshake still owes the harness (Codex
-	// resume-most-recent: the thread/resume that answers thread/list). The
-	// runtime writes them to the input file; like the handshake, they are
-	// not recorded.
+	// resume-most-recent: the thread/resume that answers thread/list;
+	// Antigravity: each handshake step after initialize). The runtime writes
+	// them to the input file; like the handshake, they are not recorded.
 	Observe(line []byte) (followUp [][]byte)
 
 	// Rebuild restores addressing state from the bridge files and the record,
@@ -82,19 +83,22 @@ type Protocol interface {
 	Permission(requestID string, allow bool, updatedInput json.RawMessage, message string) ([]byte, error)
 	Answer(requestID string, answers map[string][]string, input json.RawMessage) ([]byte, error)
 	// Abort answers a server request schmux cannot render with the harness's
-	// "cannot fulfill" reply. For Codex that is a JSON-RPC error response;
-	// Claude has no such request kinds and returns an error.
+	// "cannot fulfill" reply. For Codex and Antigravity that is a JSON-RPC
+	// error response; Claude has no such request kinds and returns an error.
 	Abort(requestID string) ([]byte, error)
 }
 
 // ProtocolFor returns a fresh Protocol for a descriptor chat.protocol name.
-// Each runtime gets its own instance; the Codex one carries addressing state.
+// Each runtime gets its own instance; the Codex and Antigravity ones carry
+// addressing state.
 func ProtocolFor(name string) (Protocol, error) {
 	switch name {
 	case ProtocolClaude:
 		return newClaudeProtocol(), nil
 	case ProtocolCodex:
 		return newCodexProtocol(), nil
+	case ProtocolAntigravity:
+		return newAntigravityProtocol(), nil
 	default:
 		return nil, fmt.Errorf("chat: unknown protocol %q", name)
 	}

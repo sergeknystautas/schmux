@@ -8,16 +8,21 @@ import (
 	"github.com/sergeknystautas/schmux/internal/detect"
 )
 
-// realAgyModelsOutput is the verified output of `agy models` (v1.0.9).
-const realAgyModelsOutput = `Gemini 3.5 Flash (Medium)
-Gemini 3.5 Flash (High)
-Gemini 3.5 Flash (Low)
-Gemini 3.1 Pro (Low)
-Gemini 3.1 Pro (High)
-Claude Sonnet 4.6 (Thinking)
-Claude Opus 4.6 (Thinking)
-GPT-OSS 120B (Medium)
-`
+// realAgyModelsOutput is `agy models` output: one `<id>\t<display name>` line per model.
+const realAgyModelsOutput = "gemini-3-5-flash-medium\tGemini 3.5 Flash (Medium)\n" +
+	"gemini-3-5-flash-high\tGemini 3.5 Flash (High)\n" +
+	"gemini-3-5-flash-low\tGemini 3.5 Flash (Low)\n" +
+	"gemini-3-1-pro-low\tGemini 3.1 Pro (Low)\n" +
+	"gemini-3-1-pro-high\tGemini 3.1 Pro (High)\n" +
+	"claude-sonnet-4-6-thinking\tClaude Sonnet 4.6 (Thinking)\n" +
+	"claude-opus-4-6-thinking\tClaude Opus 4.6 (Thinking)\n" +
+	"gpt-oss-120b-medium\tGPT-OSS 120B (Medium)\n"
+
+// capturedAgyModels is lines 2-5 of the live probe's models.txt (agy 1.5.25).
+const capturedAgyModels = "gemini-4-hydrogen-high\tGemini 4 Hydrogen (High)\n" +
+	"gemini-4-hydrogen-xhigh\tGemini 4 Hydrogen (XHigh)\n" +
+	"gemini-4-hydrogen-medium\tGemini 4 Hydrogen (Medium)\n" +
+	"gemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)\n"
 
 func TestParseAntigravityModels(t *testing.T) {
 	models := parseAntigravityModels([]byte(realAgyModelsOutput))
@@ -25,20 +30,21 @@ func TestParseAntigravityModels(t *testing.T) {
 		t.Fatalf("expected 8 models, got %d: %+v", len(models), models)
 	}
 
-	// Spot-check each: ID (slug+prefix), DisplayName (exact), Provider (prefix),
-	// and a single antigravity runner whose ModelValue is the exact display
-	// string with no secrets/endpoint.
+	// Spot-check each: ID (prefix + id column), DisplayName (display column),
+	// Provider (id prefix), and a single antigravity runner whose ModelValue is
+	// the id column with no secrets/endpoint.
 	cases := []struct {
+		value    string
 		display  string
 		id       string
 		provider string
 	}{
-		{"Gemini 3.5 Flash (Medium)", "antigravity-gemini-3-5-flash-medium", "google"},
-		{"Gemini 3.5 Flash (Low)", "antigravity-gemini-3-5-flash-low", "google"},
-		{"Gemini 3.1 Pro (High)", "antigravity-gemini-3-1-pro-high", "google"},
-		{"Claude Sonnet 4.6 (Thinking)", "antigravity-claude-sonnet-4-6-thinking", "anthropic"},
-		{"Claude Opus 4.6 (Thinking)", "antigravity-claude-opus-4-6-thinking", "anthropic"},
-		{"GPT-OSS 120B (Medium)", "antigravity-gpt-oss-120b-medium", "openai"},
+		{"gemini-3-5-flash-medium", "Gemini 3.5 Flash (Medium)", "antigravity-gemini-3-5-flash-medium", "google"},
+		{"gemini-3-5-flash-low", "Gemini 3.5 Flash (Low)", "antigravity-gemini-3-5-flash-low", "google"},
+		{"gemini-3-1-pro-high", "Gemini 3.1 Pro (High)", "antigravity-gemini-3-1-pro-high", "google"},
+		{"claude-sonnet-4-6-thinking", "Claude Sonnet 4.6 (Thinking)", "antigravity-claude-sonnet-4-6-thinking", "anthropic"},
+		{"claude-opus-4-6-thinking", "Claude Opus 4.6 (Thinking)", "antigravity-claude-opus-4-6-thinking", "anthropic"},
+		{"gpt-oss-120b-medium", "GPT-OSS 120B (Medium)", "antigravity-gpt-oss-120b-medium", "openai"},
 	}
 	byID := map[string]detect.Model{}
 	for _, m := range models {
@@ -61,8 +67,8 @@ func TestParseAntigravityModels(t *testing.T) {
 			t.Errorf("%q: missing antigravity runner", c.id)
 			continue
 		}
-		if spec.ModelValue != c.display {
-			t.Errorf("%q runner ModelValue = %q, want exact display %q", c.id, spec.ModelValue, c.display)
+		if spec.ModelValue != c.value {
+			t.Errorf("%q runner ModelValue = %q, want id column %q", c.id, spec.ModelValue, c.value)
 		}
 		if spec.Endpoint != "" {
 			t.Errorf("%q runner Endpoint = %q, want empty", c.id, spec.Endpoint)
@@ -83,6 +89,59 @@ func TestParseAntigravityModels(t *testing.T) {
 	}
 }
 
+func TestParseAntigravityModels_Columns(t *testing.T) {
+	cases := []struct {
+		name         string
+		in           string
+		wantID       string
+		wantDisplay  string
+		wantValue    string
+		wantProvider string
+	}{
+		{name: "tab separated", in: "gemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)\n",
+			wantID: "antigravity-gemini-4-hydrogen-low", wantDisplay: "Gemini 4 Hydrogen (Low)",
+			wantValue: "gemini-4-hydrogen-low", wantProvider: "google"},
+		{name: "space padded", in: "gemini-4-hydrogen-high    Gemini 4 Hydrogen (High)\n",
+			wantID: "antigravity-gemini-4-hydrogen-high", wantDisplay: "Gemini 4 Hydrogen (High)",
+			wantValue: "gemini-4-hydrogen-high", wantProvider: "google"},
+		{name: "no display column", in: "gemini-4-hydrogen-low\n",
+			wantID: "antigravity-gemini-4-hydrogen-low", wantDisplay: "gemini-4-hydrogen-low",
+			wantValue: "gemini-4-hydrogen-low", wantProvider: "google"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := parseAntigravityModels([]byte(c.in))
+			if len(got) != 1 {
+				t.Fatalf("got %d models, want 1: %+v", len(got), got)
+			}
+			m := got[0]
+			if m.ID != c.wantID || m.DisplayName != c.wantDisplay || m.Provider != c.wantProvider {
+				t.Errorf("got ID=%q DisplayName=%q Provider=%q, want %q %q %q",
+					m.ID, m.DisplayName, m.Provider, c.wantID, c.wantDisplay, c.wantProvider)
+			}
+			if v := m.Runners["antigravity"].ModelValue; v != c.wantValue {
+				t.Errorf("ModelValue = %q, want %q", v, c.wantValue)
+			}
+		})
+	}
+}
+
+func TestParseAntigravityModels_CapturedList(t *testing.T) {
+	got := parseAntigravityModels([]byte(capturedAgyModels))
+	want := []string{
+		"gemini-4-hydrogen-high", "gemini-4-hydrogen-xhigh",
+		"gemini-4-hydrogen-medium", "gemini-4-hydrogen-low",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %d models, want %d: %+v", len(got), len(want), got)
+	}
+	for i, w := range want {
+		if v := got[i].Runners["antigravity"].ModelValue; v != w {
+			t.Errorf("model %d ModelValue = %q, want %q", i, v, w)
+		}
+	}
+}
+
 func TestParseAntigravityModels_EmptyAndMalformed(t *testing.T) {
 	cases := map[string]string{
 		"empty":          "",
@@ -99,7 +158,7 @@ func TestParseAntigravityModels_EmptyAndMalformed(t *testing.T) {
 }
 
 func TestParseAntigravityModels_BlankLinesSkipped(t *testing.T) {
-	in := []byte("\nClaude Opus 4.6 (Thinking)\n\n  \nGemini 3.5 Flash (Low)\n")
+	in := []byte("\nclaude-opus-4-6-thinking\tClaude Opus 4.6 (Thinking)\n\n  \ngemini-3-5-flash-low\tGemini 3.5 Flash (Low)\n")
 	got := parseAntigravityModels(in)
 	if len(got) != 2 {
 		t.Fatalf("expected 2 models (blank lines skipped), got %d: %+v", len(got), got)

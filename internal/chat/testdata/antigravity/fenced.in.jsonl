@@ -1,0 +1,4 @@
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"_meta":{"schmux":{"cwd":"/tmp/agy-probe-ws.dx6rIl","model":"","resumeId":""}},"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"schmux-probe","version":"0"}}}
+{"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/tmp/agy-probe-ws.dx6rIl","mcpServers":[]}}
+{"jsonrpc":"2.0","id":3,"method":"session/set_config_option","params":{"sessionId":"0245b161-d0ab-419d-b047-3fab377dedd7","configId":"model","value":"gemini-4-hydrogen"}}
+{"jsonrpc":"2.0","id":10,"method":"session/prompt","params":{"sessionId":"0245b161-d0ab-419d-b047-3fab377dedd7","_meta":{"schmux":{"userMessageId":"probe-10"}},"prompt":[{"type":"text","text":"Run the shell command `echo three > spike3.txt` and then reply with the single word done."}]}}

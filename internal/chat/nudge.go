@@ -54,6 +54,10 @@ type NudgeTracker struct {
 	claudeHeld   []string
 	threadID     string
 	activeTurnID string
+	// acpHandshakeFailed is set when agy answered initialize, session/new, or
+	// session/set_model with an error. Like a Codex thread that never started,
+	// the error outlives queued messages and outranks Working.
+	acpHandshakeFailed bool
 
 	// onTurnError receives live turn errors and startup auth rejections. replaying
 	// suppresses it: daemon restart must not re-derive state from history
@@ -74,8 +78,9 @@ func NewNudgeTracker(protoName string) *NudgeTracker {
 func (t *NudgeTracker) Rec(r Record) {
 	switch r.Type {
 	case RecordUserMessage:
-		// Queued input cannot recover a Codex thread that failed to start.
-		if t.protoName != ProtocolCodex || t.threadID != "" {
+		// Queued input cannot recover a Codex thread that failed to start, or
+		// an Antigravity handshake that failed.
+		if (t.protoName != ProtocolCodex || t.threadID != "") && !t.acpHandshakeFailed {
 			t.errorMsg = ""
 		}
 		if t.protoName == ProtocolClaude {
@@ -97,7 +102,15 @@ func (t *NudgeTracker) Rec(r Record) {
 		// dispatched user_message, right before writing it to the
 		// harness, so each marker consumes its held message and opens
 		// the turn. A turn interrupted before any assistant output
-		// still consumed its message.
+		// still consumed its message. Antigravity sends no turn-started
+		// line, so its marker is the only thing that opens a turn.
+		if t.protoName == ProtocolAntigravity {
+			t.openTurn, t.queued, t.interrupted, t.completed = true, false, false, false
+			if !t.acpHandshakeFailed {
+				t.errorMsg = ""
+			}
+			break
+		}
 		if t.protoName != ProtocolClaude {
 			break
 		}
@@ -123,6 +136,8 @@ func (t *NudgeTracker) Rec(r Record) {
 			t.observeClaude(r.Line)
 		case ProtocolCodex:
 			t.observeCodex(r.Line)
+		case ProtocolAntigravity:
+			t.observeAntigravity(r.Line)
 		}
 	case RecordSession:
 		if r.Event == "ended" {
@@ -167,7 +182,7 @@ func (t *NudgeTracker) Result() Nudge {
 		if count > 1 {
 			n.Summary += " (+" + strconv.Itoa(count-1) + " more)"
 		}
-	case t.protoName == ProtocolCodex && t.threadID == "" && t.errorMsg != "":
+	case ((t.protoName == ProtocolCodex && t.threadID == "") || t.acpHandshakeFailed) && t.errorMsg != "":
 		n.State, n.Summary = "Error", t.errorMsg
 	case t.openTurn || t.queued || len(t.claudeQueue) > 0 || len(t.claudeHeld) > 0:
 		n.State = "Working"
@@ -215,7 +230,8 @@ func (t *NudgeTracker) observeControl(line []byte) {
 		return
 	}
 	if (t.protoName == ProtocolClaude && v.Type == "control_request" && v.Request.Subtype == "interrupt") ||
-		(t.protoName == ProtocolCodex && v.Method == "turn/interrupt") {
+		(t.protoName == ProtocolCodex && v.Method == "turn/interrupt") ||
+		(t.protoName == ProtocolAntigravity && v.Method == "session/cancel") {
 		t.WroteInterrupt()
 	}
 }
@@ -438,6 +454,66 @@ func (t *NudgeTracker) fail(message string) {
 	t.pending = nil
 	t.completed = false
 	t.errorMsg = message
+}
+
+// observeAntigravity reads one agy output line. A handshake error sticks for
+// the session; any prompt response closes the turn and clears every pending
+// request (agy leaves a cancelled turn's request unanswered). An error text
+// that arrives as prose is not an error here: nothing classifies prose.
+func (t *NudgeTracker) observeAntigravity(line []byte) {
+	v, ok := parseACPLine(line)
+	if !ok {
+		return
+	}
+	if id, isAnswer := v.clientID(); isAnswer {
+		failed := func(fallback string) {
+			if msg := v.errorMessage(); msg != "" {
+				fallback = msg
+			}
+			t.fail(fallback)
+		}
+		if id == acpInitID || id == acpSessionID || id == acpModelID {
+			if v.isError() {
+				failed("antigravity request failed")
+				t.acpHandshakeFailed = true
+			}
+			return
+		}
+		if v.isError() {
+			failed("antigravity request failed")
+			return
+		}
+		var r struct {
+			StopReason string `json:"stopReason"`
+		}
+		_ = json.Unmarshal(v.Result, &r)
+		switch r.StopReason {
+		case "end_turn", "cancelled":
+			t.openTurn, t.interrupted, t.pending = false, false, nil
+			t.completed = r.StopReason == "end_turn"
+		case "":
+			t.fail("antigravity request failed")
+		default:
+			t.fail(r.StopReason)
+		}
+		return
+	}
+	reqID := v.serverRequestID()
+	if reqID == "" {
+		return
+	}
+	summary := "Respond to " + v.Method
+	if v.Method == "session/request_permission" {
+		var p struct {
+			ToolCall struct {
+				Name  string `json:"name"`
+				Title string `json:"title"`
+			} `json:"toolCall"`
+		}
+		_ = json.Unmarshal(v.Params, &p)
+		summary = approvalSummary(p.ToolCall.Name, p.ToolCall.Title, "", "")
+	}
+	t.addPending(pendingRequest{id: reqID, summary: summary})
 }
 
 func (t *NudgeTracker) observeCodex(line []byte) {

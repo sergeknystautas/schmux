@@ -3,7 +3,7 @@
 // what the page renders.
 import type { ActivityState, Operation } from './activity';
 
-export type ChatProtocol = 'claude-stream-json' | 'codex-app-server';
+export type ChatProtocol = 'claude-stream-json' | 'codex-app-server' | 'antigravity-acp';
 
 export interface ChatImage {
   media_type: string;

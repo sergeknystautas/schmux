@@ -129,7 +129,7 @@ type SkillsDesc struct {
 var (
 	validDetectTypes         = map[string]bool{"path_lookup": true, "file_exists": true, "homebrew_cask": true, "homebrew_formula": true, "npm_global": true}
 	validCapabilities        = map[string]bool{"interactive": true, "oneshot": true, "chat": true}
-	validChatProtocols       = map[string]bool{"claude-stream-json": true, "codex-app-server": true}
+	validChatProtocols       = map[string]bool{"claude-stream-json": true, "codex-app-server": true, "antigravity-acp": true}
 	validSignalingStrategies = map[string]bool{"hooks": true, "cli_flag": true, "instruction_file": true, "none": true, "": true}
 	validPersonaStrategies   = map[string]bool{"cli_flag": true, "instruction_file": true, "config_overlay": true, "none": true, "": true}
 	validHooksStrategies     = map[string]bool{"json-settings-merge": true, "plugin-file": true, "global-json-settings-merge": true, "none": true, "": true}
@@ -181,7 +181,7 @@ func parseDescriptor(data []byte, strict bool) (*Descriptor, error) {
 	}
 
 	if d.Chat != nil && !validChatProtocols[d.Chat.Protocol] {
-		return nil, fmt.Errorf("descriptor: chat.protocol %q is not valid (must be one of: claude-stream-json, codex-app-server)", d.Chat.Protocol)
+		return nil, fmt.Errorf("descriptor: chat.protocol %q is not valid (must be one of: claude-stream-json, codex-app-server, antigravity-acp)", d.Chat.Protocol)
 	}
 
 	if d.Signaling != nil {

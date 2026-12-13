@@ -1,0 +1,13 @@
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"_meta":{"schmux":{"cwd":"/tmp/agy-probe-ws.dx6rIl","model":"","resumeId":""}},"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"schmux-probe","version":"0"}}}
+{"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/tmp/agy-probe-ws.dx6rIl","mcpServers":[]}}
+{"jsonrpc":"2.0","id":3,"method":"session/set_config_option","params":{"sessionId":"7d96f9a7-3834-4509-a421-af88ca68cf73","configId":"model","value":"gemini-4-hydrogen"}}
+{"jsonrpc":"2.0","id":10,"method":"session/prompt","params":{"sessionId":"7d96f9a7-3834-4509-a421-af88ca68cf73","_meta":{"schmux":{"userMessageId":"probe-10"}},"prompt":[{"type":"text","text":"Write three sentences about tmux."}]}}
+{"jsonrpc":"2.0","id":11,"method":"session/prompt","params":{"sessionId":"7d96f9a7-3834-4509-a421-af88ca68cf73","_meta":{"schmux":{"userMessageId":"probe-11"}},"prompt":[{"type":"text","text":"Run the shell command `echo ok > spike.txt` and then reply with the single word done."}]}}
+{"jsonrpc":"2.0","id":"1","result":{"outcome":{"outcome":"selected","optionId":"allow"}}}
+{"jsonrpc":"2.0","id":12,"method":"session/prompt","params":{"sessionId":"7d96f9a7-3834-4509-a421-af88ca68cf73","_meta":{"schmux":{"userMessageId":"probe-12"}},"prompt":[{"type":"text","text":"Run the shell command `sleep 60` and then reply with the single word done."}]}}
+{"jsonrpc":"2.0","id":"2","result":{"outcome":{"outcome":"selected","optionId":"allow"}}}
+{"jsonrpc":"2.0","method":"session/cancel","params":{"sessionId":"7d96f9a7-3834-4509-a421-af88ca68cf73"}}
+{"jsonrpc":"2.0","id":13,"method":"session/prompt","params":{"sessionId":"7d96f9a7-3834-4509-a421-af88ca68cf73","_meta":{"schmux":{"userMessageId":"probe-13"}},"prompt":[{"type":"text","text":"Run the shell command `echo two > spike2.txt` and then reply with the single word done."}]}}
+{"jsonrpc":"2.0","method":"session/cancel","params":{"sessionId":"7d96f9a7-3834-4509-a421-af88ca68cf73"}}
+{"jsonrpc":"2.0","id":14,"method":"session/prompt","params":{"sessionId":"7d96f9a7-3834-4509-a421-af88ca68cf73","_meta":{"schmux":{"userMessageId":"probe-14"}},"prompt":[{"type":"text","text":"What single color fills this image? Answer with one word."},{"type":"image","data":"iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAJ0lEQVR42u3NsQkAAAjAsP7/tF7hIASyp6lTCQQCgUAgEAgEgi/BAjLD/C5w/SM9AAAAAElFTkSuQmCC","mimeType":"image/png"}]}}
+{"jsonrpc":"2.0","id":15,"method":"session/prompt","params":{"sessionId":"7d96f9a7-3834-4509-a421-af88ca68cf73","_meta":{"schmux":{"userMessageId":"probe-15"}},"prompt":[{"type":"text","text":"/compact"}]}}

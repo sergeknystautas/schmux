@@ -233,8 +233,9 @@ func TestAntigravityParity(t *testing.T) {
 	if a.Name() != "antigravity" {
 		t.Errorf("Name = %q", a.Name())
 	}
-	if caps := a.Capabilities(); len(caps) != 1 || caps[0] != "interactive" {
-		t.Errorf("Capabilities = %v, want [interactive]", caps)
+	// The descriptor's chat: block adds the chat capability.
+	if caps := a.Capabilities(); len(caps) != 2 || caps[0] != "interactive" || caps[1] != "chat" {
+		t.Errorf("Capabilities = %v, want [interactive chat]", caps)
 	}
 	if a.ModelFlag() != "--model" {
 		t.Errorf("ModelFlag = %q, want --model", a.ModelFlag())

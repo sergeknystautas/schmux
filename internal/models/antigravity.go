@@ -26,24 +26,29 @@ const (
 	antigravityExecTimeout = 15 * time.Second
 )
 
-// parseAntigravityModels parses the plain-text output of `agy models` (one model
-// display string per line) into catalog models. Blank lines and obvious
-// non-model output (sign-in prompts, errors, usage text) are skipped.
+// parseAntigravityModels parses the plain-text output of `agy models` (one
+// `<id> <display name>` line per model, separated by a tab or spaces) into
+// catalog models. Blank lines and obvious non-model output (sign-in prompts,
+// errors, usage text) are skipped.
 func parseAntigravityModels(output []byte) []detect.Model {
 	var out []detect.Model
 	for _, line := range strings.Split(string(output), "\n") {
-		display := strings.TrimSpace(line)
-		if !looksLikeAntigravityModel(display) {
+		line = strings.TrimSpace(line)
+		if !looksLikeAntigravityModel(line) {
 			continue
 		}
+		id, display := line, line
+		if i := strings.IndexAny(line, " \t"); i >= 0 {
+			id, display = line[:i], strings.TrimSpace(line[i:])
+		}
 		out = append(out, detect.Model{
-			ID:          antigravityModelID(display),
+			ID:          antigravityModelID(id),
 			DisplayName: display,
-			Provider:    antigravityProvider(display),
+			Provider:    antigravityProvider(id),
 			Category:    "native",
 			Runners: map[string]detect.RunnerSpec{
-				// ModelValue is the exact display string agy expects after --model.
-				"antigravity": {ModelValue: display},
+				// ModelValue is the id agy expects after --model and in session/set_model.
+				"antigravity": {ModelValue: id},
 			},
 		})
 	}
@@ -52,7 +57,7 @@ func parseAntigravityModels(output []byte) []detect.Model {
 
 // looksLikeAntigravityModel rejects blank lines and common non-model output
 // `agy models` can emit when not authenticated or misconfigured (errors,
-// sign-in prompts, usage/help text). Real model lines are bare display strings.
+// sign-in prompts, usage/help text). Real model lines are `<id> <display name>`.
 func looksLikeAntigravityModel(line string) bool {
 	if line == "" {
 		return false
@@ -75,13 +80,13 @@ func looksLikeAntigravityModel(line string) bool {
 }
 
 // antigravityModelID builds a deterministic, collision-free catalog ID from a
-// display string: lowercase, non-alphanumeric runs collapsed to '-', prefixed
+// model id: lowercase, non-alphanumeric runs collapsed to '-', prefixed
 // with "antigravity-". The prefix guarantees it never collides with registry,
 // user-defined, or default (adapter-name) IDs.
-func antigravityModelID(display string) string {
+func antigravityModelID(id string) string {
 	var b strings.Builder
 	prevSep := true // true collapses leading separators
-	for _, r := range strings.ToLower(display) {
+	for _, r := range strings.ToLower(id) {
 		isAlnum := (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9')
 		if isAlnum {
 			b.WriteRune(r)
@@ -97,14 +102,14 @@ func antigravityModelID(display string) string {
 }
 
 // antigravityProvider derives a cosmetic provider (for UI grouping only) from
-// the display-string prefix. Empty when unknown.
-func antigravityProvider(display string) string {
+// the model-id prefix. Empty when unknown.
+func antigravityProvider(id string) string {
 	switch {
-	case strings.HasPrefix(strings.ToLower(display), "gemini"):
+	case strings.HasPrefix(strings.ToLower(id), "gemini"):
 		return "google"
-	case strings.HasPrefix(strings.ToLower(display), "claude"):
+	case strings.HasPrefix(strings.ToLower(id), "claude"):
 		return "anthropic"
-	case strings.HasPrefix(strings.ToLower(display), "gpt"):
+	case strings.HasPrefix(strings.ToLower(id), "gpt"):
 		return "openai"
 	default:
 		return ""

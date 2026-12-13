@@ -157,7 +157,7 @@ export function selectActivity(
       if (!(elapsed >= slowHookThresholdMs)) continue;
     }
     const foregroundAction =
-      ['claude-tool', 'codex-tool', 'claude-task'].includes(op.kind) &&
+      ['claude-tool', 'codex-tool', 'claude-task', 'acp-tool'].includes(op.kind) &&
       op.lifecycle !== 'running-background' &&
       op.lifecycle !== 'pending-input';
     if (foregroundAction) {

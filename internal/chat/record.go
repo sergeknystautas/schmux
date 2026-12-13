@@ -22,7 +22,7 @@ type RecordType string
 
 const (
 	RecordUserMessage         RecordType = "user_message"          // the user's words, written before the harness sees them
-	RecordUserMessageDispatch RecordType = "user_message_dispatch" // durable dispatch intent for a Claude user_message (id references it)
+	RecordUserMessageDispatch RecordType = "user_message_dispatch" // durable dispatch intent for a Claude or Antigravity user_message (id references it)
 	RecordUserMessageQueue    RecordType = "user_message_queue"    // live-only schmux queue membership for a user_message
 	RecordClaudeTakeover      RecordType = "claude_takeover"       // durable Claude native-queue takeover boundary
 	RecordControl             RecordType = "control"               // a line schmux sent the harness (interrupt, answers)

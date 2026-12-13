@@ -29,6 +29,9 @@ auto_approve_args: ['--dangerously-skip-permissions']
 # bare `agy` must launch blank, and resume must be `agy -c`. The buildCommand
 # path injects --model before -i, yielding `agy --model "..." -i "<prompt>"`.
 prompt_flag: '-i'
+chat:
+  protocol: antigravity-acp
+  base_args: ['acp']
 instruction:
   # agy follows the gemini-cli context convention (global rules live in
   # ~/.gemini/GEMINI.md per antigravity.google/docs/rules-workflows), so the

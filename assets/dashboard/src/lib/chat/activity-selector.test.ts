@@ -306,6 +306,53 @@ describe('selectActivity: active rows', () => {
   });
 });
 
+describe('selectActivity: acp foreground tools', () => {
+  const T0 = '2026-01-01T00:00:00.000Z';
+  const toolCall = {
+    jsonrpc: '2.0',
+    method: 'session/update',
+    params: {
+      sessionId: 's-1',
+      update: {
+        sessionUpdate: 'tool_call',
+        toolCallId: 'call-1',
+        name: 'run_command',
+        title: 'echo ok > spike.txt',
+        status: 'in_progress',
+        rawInput: { CommandLine: 'echo ok > spike.txt' },
+      },
+    },
+  };
+
+  function acpConversation(): Conversation {
+    return reduceRecords('antigravity-acp', [
+      { ts: T0, type: 'user_message', id: 'm1', text: 'hi' },
+      { ts: T0, type: 'user_message_dispatch', id: 'm1' },
+      { ts: T0, type: 'harness', line: toolCall as unknown as HarnessLine },
+    ]);
+  }
+
+  it('keeps a routine acp tool out of the panel', () => {
+    const v = selectActivity(
+      acpConversation(),
+      { kind: 'connected' },
+      { now: Date.parse(T0) + 5_000 }
+    );
+    expect(v.rows).toHaveLength(0);
+    expect(v.headline).toBe('Working…');
+  });
+
+  it('shows an acp tool that ran past the long-action threshold', () => {
+    const v = selectActivity(
+      acpConversation(),
+      { kind: 'connected' },
+      { now: Date.parse(T0) + 15_000 }
+    );
+    expect(v.rows).toHaveLength(1);
+    expect(v.rows[0].title).toBe('echo ok > spike.txt');
+  });
+});
+
 describe('selectActivity: plan', () => {
   it('renders plan summary and rows from the checklist', () => {
     const c: Conversation = {

@@ -9,6 +9,7 @@ import type {
   ConversationRecord,
   PendingSegment,
 } from './types';
+import { acpResolvedRequestId, applyAcpRecord } from './acp';
 import { applyClaudeRecord, claudeResolvedRequestId } from './claude';
 import { applyCodexQueueState, applyCodexRecord, codexResolvedRequestId } from './codex';
 
@@ -162,6 +163,7 @@ export function contentText(content: unknown): string {
 const reducers: Record<ChatProtocol, (c: Conversation, r: ConversationRecord) => Conversation> = {
   'claude-stream-json': applyClaudeRecord,
   'codex-app-server': applyCodexRecord,
+  'antigravity-acp': applyAcpRecord,
 };
 
 export function reduceRecords(protocol: ChatProtocol, records: ConversationRecord[]): Conversation {
@@ -221,6 +223,7 @@ function applyUserMessageQueue(c: Conversation, id: string, queued: boolean): Co
 const resolvers: Record<ChatProtocol, (r: ConversationRecord) => string | null> = {
   'claude-stream-json': claudeResolvedRequestId,
   'codex-app-server': codexResolvedRequestId,
+  'antigravity-acp': acpResolvedRequestId,
 };
 
 // resolvesRequest reports the request id a record resolves, or null. The

@@ -25,7 +25,7 @@ export interface SessionResponse {
   // Harness-native conversation id; when present, the session can be restarted
   resume_id?: string;
   kind?: 'chat'; // chat session (Claude stream-json); absent for terminal sessions
-  chat_protocol?: string; // chat wire dialect (claude-stream-json / codex-app-server)
+  chat_protocol?: string; // chat wire dialect (claude-stream-json / codex-app-server / antigravity-acp)
   context_tokens?: number; // chat sessions: tokens in the model's context window, latest harness report
   signed_out?: boolean; // chat sessions and local sign-in helpers: harness login is known absent
   sign_in_protocol?: string; // local sign-in helper's harness protocol; absent for non-helper sessions

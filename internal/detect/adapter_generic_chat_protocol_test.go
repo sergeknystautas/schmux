@@ -48,6 +48,9 @@ detect:
 	if got := GetAdapter("claude").ChatProtocol(); got != "claude-stream-json" {
 		t.Fatalf("claude: got %q", got)
 	}
+	if got := GetAdapter("antigravity").ChatProtocol(); got != "antigravity-acp" {
+		t.Fatalf("antigravity: got %q", got)
+	}
 }
 
 func TestCodexDescriptor_HasChatMode(t *testing.T) {
@@ -74,5 +77,30 @@ func TestCodexDescriptor_HasChatMode(t *testing.T) {
 	}
 	if n != 1 {
 		t.Fatalf("capabilities must list chat exactly once: %v", caps)
+	}
+}
+
+func TestAntigravityDescriptor_HasChatMode(t *testing.T) {
+	a := GetAdapter("antigravity")
+	if a == nil {
+		t.Fatal("antigravity adapter not registered")
+	}
+	if got := a.ChatProtocol(); got != "antigravity-acp" {
+		t.Fatalf("ChatProtocol = %q, want antigravity-acp", got)
+	}
+	if got := a.ChatArgs(nil, false, ""); !reflect.DeepEqual(got, []string{"acp"}) {
+		t.Fatalf("ChatArgs = %v, want [acp]", got)
+	}
+	if got := a.AutoApproveArgs(); !reflect.DeepEqual(got, []string{"--dangerously-skip-permissions"}) {
+		t.Fatalf("AutoApproveArgs = %v", got)
+	}
+	n := 0
+	for _, c := range a.Capabilities() {
+		if c == "chat" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("capabilities must list chat exactly once: %v", a.Capabilities())
 	}
 }

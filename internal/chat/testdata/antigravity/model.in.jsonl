@@ -1,0 +1,4 @@
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"schmux-probe","version":"0"}}}
+{"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/tmp/agy-probe-ws.lweUMz","mcpServers":[]}}
+{"jsonrpc":"2.0","id":3,"method":"session/set_model","params":{"sessionId":"685622c4-5eaf-401a-b47f-b53ebbbbb1e7","modelId":"gemini-4-hydrogen-low"}}
+{"jsonrpc":"2.0","id":10,"method":"session/prompt","params":{"sessionId":"685622c4-5eaf-401a-b47f-b53ebbbbb1e7","_meta":{"schmux":{"userMessageId":"probe-10"}},"prompt":[{"type":"text","text":"Reply with the single word ok."}]}}
