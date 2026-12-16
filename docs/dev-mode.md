@@ -385,3 +385,11 @@ The dashboard auto-reconnects via WebSocket after the daemon restarts. If state 
 The button only appears while the daemon is running in dev mode and the local
 workspace's `go.mod` declares `github.com/sergeknystautas/schmux`. It does not
 depend on the current dev source being a schmux-managed workspace.
+
+### Config page crashes on first visit
+
+The Config route is lazily loaded and imports `qrcode.react`. Vite pre-bundles
+dependencies on demand, so discovering it mid-session restarts the optimizer
+and the browser aborts the page with "Outdated Optimize Dep".
+`assets/dashboard/vite.config.js` lists the package in `optimizeDeps.include`
+so it is pre-bundled when the server starts instead.

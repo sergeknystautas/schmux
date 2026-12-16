@@ -84,6 +84,10 @@ export default defineConfig(async () => ({
       '@dashboard': path.resolve(__dirname, 'src'),
     },
   },
+  optimizeDeps: {
+    // Prebundle the QR code dependency before the lazy Config page requests it.
+    include: ['qrcode.react'],
+  },
   server: {
     host: '::', // Listen on both IPv4 and IPv6 (Meta devservers are IPv6-only)
     port: 7338,
