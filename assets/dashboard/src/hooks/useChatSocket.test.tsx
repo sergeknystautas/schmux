@@ -52,6 +52,41 @@ afterEach(() => {
 });
 
 describe('useChatSocket', () => {
+  it('shows recent history first and caches only the complete ordered replay', () => {
+    const { result } = renderHook(() => useChatSocket('stream', true));
+    const ws = lastWS();
+    const older = { seq: 1, ts: 't1', type: 'user_message', id: 'u1', text: 'older' } as const;
+    const middle = { seq: 2, ts: 't2', type: 'user_message', id: 'u2', text: 'middle' } as const;
+    const recent = { seq: 3, ts: 't3', type: 'user_message', id: 'u3', text: 'recent' } as const;
+    const live = { seq: 4, ts: 't4', type: 'user_message', id: 'u4', text: 'live' } as const;
+    const receive = (frame: object) => act(() => ws.onmessage?.({ data: JSON.stringify(frame) }));
+    const messages = () =>
+      result.current.conversation.items.flatMap((item) =>
+        item.kind === 'user' ? [item.text] : []
+      );
+
+    receive({ type: 'history', last_seq: 3, backfill: true, records: [recent] });
+    expect(messages()).toEqual(['recent']);
+    expect(getCachedConversation('stream')).toBeUndefined();
+
+    receive({ type: 'history_chunk', records: [older] });
+    expect(messages()).toEqual(['older', 'recent']);
+    expect(result.current.historyLoaded).toBe(false);
+
+    receive({ type: 'record', record: live });
+    expect(messages()).toEqual(['older', 'recent', 'live']);
+
+    receive({ type: 'history_chunk', records: [middle], done: true });
+    expect(result.current.historyLoaded).toBe(true);
+    expect(result.current.conversation).toEqual(
+      reduceRecords('claude-stream-json', [older, middle, recent, live])
+    );
+    expect(getCachedConversation('stream')).toMatchObject({
+      lastSeq: 3,
+      conversation: reduceRecords('claude-stream-json', [older, middle, recent]),
+    });
+  });
+
   it('reports a load sample after the history renders', async () => {
     const fetchMock = vi.fn(
       (_input: RequestInfo | URL, _init?: RequestInit) => new Promise<Response>(() => {})

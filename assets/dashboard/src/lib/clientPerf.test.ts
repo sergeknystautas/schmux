@@ -663,6 +663,21 @@ describe('ClientPerfCollector switches and clocks', () => {
     expect(nav.paintMs).toBe(50);
   });
 
+  it('stamps a session activation from the input event time', async () => {
+    const daemonNow = Date.UTC(2026, 9, 24, 12, 0, 0);
+    const wallNow = vi.spyOn(Date, 'now').mockReturnValue(daemonNow - 500);
+    const { c, advance } = collector({ fetchHealthz: healthzAt(daemonNow) });
+    await c.start();
+    wallNow.mockRestore();
+    c.recordNavigation({ kind: 'session-activation', route: '/sessions/s1', inputDelayMs: 12 }, 40);
+    advance(1000);
+    c.tick();
+    const nav = c.buildFile().navigation[0];
+    expect(nav.t).toBe(Math.round(performance.timeOrigin ?? 0) + 40 + 500);
+    expect(nav.kind).toBe('session-activation');
+    expect(nav.inputDelayMs).toBe(12);
+  });
+
   it('waits for the daemon clock before starting', async () => {
     const daemonNow = Date.UTC(2026, 9, 24, 12, 0, 0);
     const wallNow = vi.spyOn(Date, 'now').mockReturnValue(daemonNow - 500);

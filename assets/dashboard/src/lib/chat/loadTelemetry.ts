@@ -9,8 +9,19 @@ const LEGACY_PENDING_IMAGES_KEY = 'schmux:chat-image-load-pending';
 let navigationStart: { sessionId: string; at: number } | null = null;
 let migratingLegacy = false;
 
-export function markSessionNavigation(sessionId: string): void {
-  navigationStart = { sessionId, at: performance.now() };
+export function markSessionNavigation(sessionId: string, eventTime?: number): void {
+  const at = performance.now();
+  navigationStart = { sessionId, at };
+  if (eventTime !== undefined) {
+    clientPerf.recordNavigation(
+      {
+        kind: 'session-activation',
+        route: `/sessions/${sessionId}`,
+        inputDelayMs: Math.round(at - eventTime),
+      },
+      eventTime
+    );
+  }
 }
 
 export function getSessionNavigation(sessionId: string): number | undefined {

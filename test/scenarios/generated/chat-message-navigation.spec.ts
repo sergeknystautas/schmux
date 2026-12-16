@@ -73,7 +73,7 @@ test('Chat message navigation: step through messages and restore after reload', 
       })
     );
   });
-  await page.routeWebSocket('**/ws/chat/nav-session', (ws) => {
+  await page.routeWebSocket('**/ws/chat/nav-session*', (ws) => {
     ws.send(JSON.stringify({ type: 'history', protocol: 'claude-stream-json', records }));
   });
 

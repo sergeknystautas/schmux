@@ -123,7 +123,7 @@ The chat load samples `captureChatLoad` already collects, one per transcript loa
 - `sessionId`; `loadId` — the socket attempt the load belongs to.
 - `at` — ISO timestamp of the load, corrected to daemon time like every `t`. (The copy uploaded to chat telemetry keeps the browser's clock.)
 - `start` — what began the load: `click` (navigation from the sidebar), `view` (the page opened directly), or `reconnect`.
-- `frameChars`, `records` — size of the history frame and how many records it carried.
+- `frameChars`, `records` — size of the first history frame and how many records it carried. On a streamed cold open, the load timings cover the recent messages through first paint. Older history arrives in separate WebSocket messages.
 - Resume fields: `cacheHit` (the frame extended the cached conversation), `since` and `lastSeq` (the sequence requested and reached), `durableRecords` (durable records in the frame).
 - Timing, in milliseconds: `routeToSocketMs` (navigation to socket creation), `socketOpenMs`, `historyWaitMs` (open to history frame), `parseMs`, `resolveMs` (optional), `reduceMs`, `commitMs`, `afterPaintMs`, and `totalMs`.
 - `reduction` — present when chat load profiling is on: `categories` (`category`, `records`, `durationMs`, `maxMs` per record category), `probeOverheadMs`, and counts of `items`, `turns`, `segments`, `images`, and `operations`.
@@ -134,7 +134,7 @@ The chat load samples `captureChatLoad` already collects, one per transcript loa
 
 ### `navigation`
 
-`{ t, kind, route, firstCommitMs?, paintMs? }` — `route` changes (with time from navigation to first React commit and to paint) and `visible`/`hidden` visibility changes. A route is recorded before the commit that renders it, so `firstCommitMs` times that commit. Stalls that follow route changes point at mount cost on that page; stalls while hidden point at work that should pause.
+`{ t, kind, route, inputDelayMs?, firstCommitMs?, paintMs? }` uses the same clock as the timeline. `session-activation` starts at the click or key event on a session tab or sidebar entry and includes the delay to its navigation handler. `route` is recorded during React's commit and includes first-commit and paint timing. For terminal sessions, `terminal-open` marks WebSocket open and `terminal-output` marks when xterm has parsed the first binary frame and the terminal is shown. `visible` and `hidden` record visibility changes.
 
 ### `errors`
 

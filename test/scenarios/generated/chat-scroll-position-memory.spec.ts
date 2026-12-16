@@ -117,7 +117,7 @@ test('Chat scroll position: return to where you left off', async ({ page }) => {
   ];
 
   let chatConnections = 0;
-  await page.routeWebSocket('**/ws/chat/scroll-session', (ws) => {
+  await page.routeWebSocket('**/ws/chat/scroll-session*', (ws) => {
     chatConnections += 1;
     const replay = chatConnections >= 3 ? [...records, ...liveRecords] : records;
     ws.send(JSON.stringify({ type: 'history', protocol: 'claude-stream-json', records: replay }));

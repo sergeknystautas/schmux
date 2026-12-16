@@ -79,7 +79,7 @@ for (const theme of ['light', 'dark']) {
           })
         );
       });
-      await page.routeWebSocket('**/ws/chat/attachment-session', (ws) => {
+      await page.routeWebSocket('**/ws/chat/attachment-session*', (ws) => {
         ws.send(JSON.stringify({ type: 'history', protocol: 'claude-stream-json', records }));
         ws.onMessage((raw) => {
           const message = JSON.parse(String(raw));

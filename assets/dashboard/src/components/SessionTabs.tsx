@@ -51,7 +51,7 @@ function SortableSessionTab({
   isWorkingState: boolean;
   nudgePreviewElement: React.ReactNode;
   activityDisplay: string;
-  onTabClick: (id: string) => void;
+  onTabClick: (id: string, eventTime: number) => void;
   onDispose: (id: string, e: React.MouseEvent) => void;
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
@@ -70,14 +70,14 @@ function SortableSessionTab({
       {...attributes}
       {...listeners}
       className={`session-tab${isCurrent ? ' session-tab--active' : ''}${disabled ? ' session-tab--disabled' : ''}${isDragging ? ' session-tab--dragging' : ''}`}
-      onClick={() => !disabled && onTabClick(sess.id)}
+      onClick={(e) => !disabled && onTabClick(sess.id, e.timeStamp)}
       role="button"
       tabIndex={disabled ? -1 : 0}
       onKeyDown={(e) => {
         if (disabled) return;
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
-          onTabClick(sess.id);
+          onTabClick(sess.id, e.timeStamp);
         }
       }}
       style={style}
@@ -506,8 +506,8 @@ export default function SessionTabs({
     }
   };
 
-  const handleTabClick = (sessionId: string) => {
-    markSessionNavigation(sessionId);
+  const handleTabClick = (sessionId: string, eventTime: number) => {
+    markSessionNavigation(sessionId, eventTime);
     navigate(`/sessions/${sessionId}`);
   };
 
@@ -578,14 +578,14 @@ export default function SessionTabs({
       <div
         key={sess.id}
         className={`session-tab${isCurrent ? ' session-tab--active' : ''}${disabled ? ' session-tab--disabled' : ''}`}
-        onClick={() => !disabled && handleTabClick(sess.id)}
+        onClick={(e) => !disabled && handleTabClick(sess.id, e.timeStamp)}
         role="button"
         tabIndex={disabled ? -1 : 0}
         onKeyDown={(e) => {
           if (disabled) return;
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
-            handleTabClick(sess.id);
+            handleTabClick(sess.id, e.timeStamp);
           }
         }}
         style={disabled ? { opacity: 0.5, cursor: 'not-allowed' } : undefined}

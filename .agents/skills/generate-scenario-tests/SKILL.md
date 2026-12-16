@@ -31,6 +31,7 @@ You are generating Playwright test files from plain English scenario description
 - Use helpers from `helpers.ts` — do NOT duplicate helper logic in tests
 - **Never hardcode `localhost:7337`** — all API/WebSocket URLs must use helpers or `process.env.SCHMUX_BASE_URL || 'http://localhost:7337'`. Tests run in parallel with per-worker daemons on ephemeral ports.
 - Use `data-testid` selectors as the primary selector strategy
+- When mocking a WebSocket with `page.routeWebSocket`, end the glob with `*` (for example `**/ws/chat/<id>*`) so a query string on the URL still matches — the chat socket connects with `?history=stream`.
 - When selecting dropdown options in Playwright, use the real option `value` (e.g. `__multiple__`), not a guessed label-derived value
 - Each scenario file produces exactly one `.spec.ts` file
 - Each `.spec.ts` file has one `test.describe` block with one or more `test` blocks

@@ -50,6 +50,7 @@ export function useChatSocket(
   // Focus restore gates on this: before history, a question card that will
   // exist is indistinguishable from one that is gone.
   const [historyLoaded, setHistoryLoaded] = useState(false);
+  const [historyVisible, setHistoryVisible] = useState(false);
   const routeStartRef = useRef<{
     sessionId: string | undefined;
     at: number;
@@ -87,7 +88,7 @@ export function useChatSocket(
   const frameRef = useRef<number | null>(null);
 
   useLayoutEffect(() => {
-    if (!historyLoaded || stateSessionIdRef.current !== sessionId || !pendingLoadRef.current)
+    if (!historyVisible || stateSessionIdRef.current !== sessionId || !pendingLoadRef.current)
       return;
     const pending = pendingLoadRef.current;
     pendingLoadRef.current = null;
@@ -108,7 +109,7 @@ export function useChatSocket(
       cancelAnimationFrame(firstFrame);
       if (secondFrame !== null) cancelAnimationFrame(secondFrame);
     };
-  }, [historyLoaded, sessionId]);
+  }, [historyVisible, sessionId]);
 
   const schedule = useCallback(() => {
     if (frameRef.current !== null) return;
@@ -137,6 +138,7 @@ export function useChatSocket(
     }
     setError(null);
     setHistoryLoaded(false);
+    setHistoryVisible(false);
     pendingLoadRef.current = null;
     pendingRef.current = [];
     if (frameRef.current !== null) {
@@ -153,6 +155,16 @@ export function useChatSocket(
     // The cache entry whose lastSeq the current connection requested. A delta
     // frame applies to this conversation, the exact state the daemon resumed.
     let requested: CachedChatConversation | undefined;
+    let backfill:
+      | {
+          older: Conversation;
+          recent: Conversation;
+          durable: ConversationRecord[];
+          overlays: ConversationRecord[];
+          live: ConversationRecord[];
+          lastSeq: number;
+        }
+      | undefined;
     const socket = new ChatSocket(
       sessionId,
       {
@@ -192,7 +204,17 @@ export function useChatSocket(
           const reduced = chatLoadProfilingRef.current
             ? reduceWithTelemetry(protocol, base, durable)
             : { conversation: applyRecords(protocol, base, durable), profile: undefined };
-          if (lastSeq !== undefined) {
+          const visible = applyRecords(protocol, reduced.conversation, overlays);
+          if (metadata.backfill && lastSeq !== undefined) {
+            backfill = {
+              older: emptyConversation(),
+              recent: visible,
+              durable,
+              overlays,
+              live: [],
+              lastSeq,
+            };
+          } else if (lastSeq !== undefined) {
             setCachedConversation(sessionId, {
               protocol,
               lastSeq,
@@ -201,7 +223,7 @@ export function useChatSocket(
           } else {
             clearCachedConversation(sessionId);
           }
-          setConversation(applyRecords(protocol, reduced.conversation, overlays));
+          setConversation(visible);
           const reducedAt = performance.now();
           // A reconnect can remain disconnected while the tab is idle. Measure
           // its load from this socket attempt, not the old disconnect event.
@@ -237,6 +259,38 @@ export function useChatSocket(
             reducedAt,
             routeStartedAt,
           };
+          setHistoryVisible(true);
+          if (!backfill) setHistoryLoaded(true);
+          if (!running && !backfill) {
+            socket.close();
+            socketRef.current = null;
+            setStatus('gone');
+          }
+        },
+        onHistoryChunk: (records, done) => {
+          if (socketRef.current !== socket || !backfill) return;
+          const protocol = protocolRef.current;
+          for (const record of records) {
+            const rid = resolvesRequest(protocol, record);
+            if (rid) onRequestResolvedRef.current?.(rid);
+          }
+          backfill.older = applyRecords(protocol, backfill.older, records);
+          if (!done) {
+            setConversation({
+              ...backfill.recent,
+              items: [...backfill.older.items, ...backfill.recent.items],
+            });
+            return;
+          }
+          const durable = applyRecords(protocol, backfill.older, backfill.durable);
+          setCachedConversation(sessionId, {
+            protocol,
+            lastSeq: backfill.lastSeq,
+            conversation: durable,
+          });
+          const withOverlays = applyRecords(protocol, durable, backfill.overlays);
+          setConversation(applyRecords(protocol, withOverlays, backfill.live));
+          backfill = undefined;
           setHistoryLoaded(true);
           if (!running) {
             socket.close();
@@ -250,6 +304,14 @@ export function useChatSocket(
           // clearing a saved draft one frame before the card unmounts is harmless.
           const rid = resolvesRequest(protocolRef.current, rec);
           if (rid) onRequestResolvedRef.current?.(rid);
+          if (backfill) {
+            backfill.live.push(rec);
+            const recent = applyRecord(protocolRef.current, backfill.recent, rec);
+            backfill.recent = recent;
+            const older = backfill.older;
+            setConversation({ ...recent, items: [...older.items, ...recent.items] });
+            return;
+          }
           pendingRef.current.push(rec);
           schedule();
         },
@@ -260,8 +322,10 @@ export function useChatSocket(
           // loaded history; the next historyLoaded = true arrives with the new
           // history frame after the new socket opens.
           if (s === 'disconnected') {
+            backfill = undefined;
             routeStartRef.current = { sessionId, at: performance.now(), source: 'reconnect' };
             setHistoryLoaded(false);
+            setHistoryVisible(false);
           }
           setStatus(s);
         },

@@ -208,7 +208,7 @@ for (const theme of ['light', 'dark']) {
     });
     let chatSocket: WebSocketRoute | undefined;
     let interrupts = 0;
-    await page.routeWebSocket('**/ws/chat/activity-session', (ws) => {
+    await page.routeWebSocket('**/ws/chat/activity-session*', (ws) => {
       chatSocket = ws;
       ws.onMessage((message) => {
         if (JSON.parse(String(message)).type === 'interrupt') interrupts++;

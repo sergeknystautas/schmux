@@ -1227,6 +1227,7 @@ export default class TerminalStream {
       this.connected = true;
       this.reconnectAttempt = 0;
       this.tsLog('ws.onopen');
+      clientPerf.recordNavigation({ kind: 'terminal-open', route: `/sessions/${this.sessionId}` });
       this.diagnostics?.recordWsConnect(connectAttempt);
       this.onStatusChange('connected');
 
@@ -1832,6 +1833,10 @@ export default class TerminalStream {
         this.terminal!.reset();
         this.writeTerminal(text, () => {
           this.containerElement.style.visibility = '';
+          clientPerf.recordNavigation({
+            kind: 'terminal-output',
+            route: `/sessions/${this.sessionId}`,
+          });
         });
       } else {
         inputLatency.recordFrameProcessed();

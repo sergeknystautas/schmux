@@ -75,7 +75,7 @@ describe('ChatSocket', () => {
     const s = newSocket();
     s.connect();
     expect(MockWebSocket.instances).toHaveLength(1);
-    expect(lastWS().url).toMatch(/ws:\/\/localhost.*\/ws\/chat\/s1$/);
+    expect(lastWS().url).toMatch(/ws:\/\/localhost.*\/ws\/chat\/s1\?history=stream$/);
     expect(statuses).toEqual(['connecting']);
     openWS(lastWS());
     expect(statuses).toEqual(['connecting', 'connected']);

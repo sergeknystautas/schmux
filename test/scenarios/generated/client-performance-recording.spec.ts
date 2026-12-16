@@ -62,7 +62,7 @@ test.describe('Client performance recording', () => {
         dashboard = ws;
         ws.send(JSON.stringify(snapshot()));
       });
-      await page.routeWebSocket('**/ws/chat/perf-session', (ws) => {
+      await page.routeWebSocket('**/ws/chat/perf-session*', (ws) => {
         ws.send(JSON.stringify({ type: 'history', protocol: 'claude-stream-json', records: [] }));
       });
       const sessionRequests: string[] = [];

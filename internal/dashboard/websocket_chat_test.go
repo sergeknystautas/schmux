@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -28,6 +29,49 @@ func chatTestRouter(s *Server) http.Handler {
 	r.HandleFunc("/ws/chat/{id}", s.handleChatWebSocket)
 	r.Get("/api/chat/{id}/images/{messageID}/{index}", s.handleChatImage)
 	return r
+}
+
+func TestCompactClaudeHistoryKeepsFinalEstimateInEachRun(t *testing.T) {
+	estimate := chat.NewHarness([]byte(`{"type":"system","subtype":"thinking_tokens","estimated_tokens":50}`))
+	status := chat.NewHarness([]byte(`{"type":"system","subtype":"status","status":"requesting"}`))
+	assistant := chat.NewHarness([]byte(`{"type":"assistant","message":{"content":[{"type":"text","text":"thinking_tokens"}]}}`))
+	history := []chat.Record{estimate, estimate, status, estimate, estimate, assistant, estimate, estimate}
+	chat.SequenceRecords(history)
+
+	var sequences []uint64
+	for _, record := range compactClaudeHistory(history) {
+		sequences = append(sequences, record.Seq)
+	}
+	if want := []uint64{2, 3, 5, 6, 8}; !slices.Equal(sequences, want) {
+		t.Fatalf("compacted sequences = %v, want %v", sequences, want)
+	}
+}
+
+func TestCompactClaudeHistoryTrimsUnusedToolResultEnvelopes(t *testing.T) {
+	output := chat.NewHarness([]byte(`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"tool","content":"visible output"}]},"tool_use_result":{"stdout":"unused output"}}`))
+	task := chat.NewHarness([]byte(`{"type":"user","tool_use_result":{"task":{"id":"1","subject":"Task"}}}`))
+	update := chat.NewHarness([]byte(`{"type":"user","tool_use_result":{"taskId":"1","success":true}}`))
+	agent := chat.NewHarness([]byte(`{"type":"user","tool_use_result":{"agentId":"agent","isAsync":true}}`))
+
+	history := compactClaudeHistory([]chat.Record{output, task, update, agent})
+	if len(history) != 4 {
+		t.Fatalf("history count = %d, want 4", len(history))
+	}
+	var before, after map[string]json.RawMessage
+	if err := json.Unmarshal(output.Line, &before); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(history[0].Line, &after); err != nil {
+		t.Fatal(err)
+	}
+	if after["tool_use_result"] != nil || !bytes.Equal(before["message"], after["message"]) {
+		t.Fatalf("trimmed tool result = %s", history[0].Line)
+	}
+	for i, original := range []chat.Record{task, update, agent} {
+		if !bytes.Equal(history[i+1].Line, original.Line) {
+			t.Fatalf("activity envelope changed: got %s, want %s", history[i+1].Line, original.Line)
+		}
+	}
 }
 
 func TestCompactCodexHistoryDropsUnusedDiffSnapshotsAndDuplicateStartPatches(t *testing.T) {
@@ -213,6 +257,63 @@ func TestChatWebSocket_CodexHistoryOmitsUserMessageEchoes(t *testing.T) {
 	persisted, err := l.ReadAll()
 	if err != nil || len(persisted) != 4 {
 		t.Fatalf("persisted history: count=%d err=%v", len(persisted), err)
+	}
+}
+
+func TestChatWebSocket_StreamsRecentHistoryBeforeBackfill(t *testing.T) {
+	srv, _, st := newTestServer(t)
+	st.AddWorkspace(state.Workspace{ID: "ws-1", Repo: "r", Branch: "b", Path: t.TempDir()})
+	st.AddSession(state.Session{ID: "ended", WorkspaceID: "ws-1", Target: "claude", Kind: state.SessionKindChat, Pid: 999999999})
+	schmuxdir.Set(t.TempDir())
+	t.Cleanup(func() { schmuxdir.Set("") })
+	paths := chat.PathsFor(schmuxdir.ChatSessionDir("ws-1", "ended"))
+	if err := paths.Ensure(); err != nil {
+		t.Fatal(err)
+	}
+	log, err := chat.OpenLog(paths.Conversation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{strings.Repeat("x", chatHistoryChunkBytes), "middle", "recent"} {
+		if err := log.Append(chat.NewUserMessage(text, nil)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	ts := httptest.NewServer(chatTestRouter(srv))
+	defer ts.Close()
+	conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(ts.URL, "http")+"/ws/chat/ended?history=stream", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	// Bound history frame reads so a broken acknowledgement fails the test.
+	if err := conn.SetReadDeadline(time.Now().Add(3 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []struct {
+		kind           string
+		seq            uint64
+		backfill, done bool
+	}{{"history", 3, true, false}, {"history_chunk", 1, false, false}, {"history_chunk", 2, false, true}} {
+		if i > 0 {
+			if err := conn.WriteJSON(map[string]string{"type": "history_ready"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var frame struct {
+			Type     string        `json:"type"`
+			Backfill bool          `json:"backfill"`
+			Done     bool          `json:"done"`
+			Records  []chat.Record `json:"records"`
+		}
+		if err := conn.ReadJSON(&frame); err != nil {
+			t.Fatalf("history frame %d: %v", i, err)
+		}
+		if frame.Type != want.kind || frame.Backfill != want.backfill || frame.Done != want.done ||
+			len(frame.Records) != 1 || frame.Records[0].Seq != want.seq {
+			t.Fatalf("history frame %d: type=%q backfill=%v done=%v records=%d, want %+v", i, frame.Type, frame.Backfill, frame.Done, len(frame.Records), want)
+		}
 	}
 }
 

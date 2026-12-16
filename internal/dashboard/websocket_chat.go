@@ -135,68 +135,43 @@ func (s *Server) handleChatWebSocket(w http.ResponseWriter, r *http.Request) {
 	if chatLoadProfiling {
 		sourceHistory = append([]chat.Record(nil), history...)
 	}
-	if protocol == chat.ProtocolCodex {
-		history = compactCodexHistory(history)
+	var filterTime, previewTime time.Duration
+	workspace, hasWorkspace := s.state.GetWorkspace(sess.WorkspaceID)
+	prepare := func(records []chat.Record) []chat.Record {
+		started := time.Now()
+		switch protocol {
+		case chat.ProtocolClaude:
+			records = compactClaudeHistory(records)
+		case chat.ProtocolCodex:
+			records = compactCodexHistory(records)
+		}
+		filterTime += time.Since(started)
+		started = time.Now()
+		if hasWorkspace && workspace.Path != "" {
+			for i := range records {
+				records[i] = chatRecordForBrowser(records[i], sessionID)
+			}
+		}
+		previewTime += time.Since(started)
+		return records
 	}
-	filterFinished := time.Now()
-	if workspace, ok := s.state.GetWorkspace(sess.WorkspaceID); ok && workspace.Path != "" {
-		for i := range history {
-			history[i] = chatRecordForBrowser(history[i], sessionID)
+	var older []chat.Record
+	if since == nil && !invalidSince && r.URL.Query().Get("history") == "stream" {
+		for i := len(history) - 1; i > 0; i-- {
+			if history[i].Type == chat.RecordUserMessage {
+				older, history = history[:i:i], history[i:]
+				break
+			}
 		}
 	}
-	previewFinished := time.Now()
-	durableRecords := 0
-	for _, rec := range history {
-		if rec.Seq > 0 {
-			durableRecords++
-		}
-	}
+	history = prepare(history)
+
 	historyFrame := map[string]any{"type": "history", "protocol": protocol, "records": history, "load_id": loadID, "last_seq": lastSeq, "reset": reset}
 	if since != nil {
 		historyFrame["since"] = *since
 	}
-	frame, err := json.Marshal(historyFrame)
-	if err != nil {
-		return
-	}
-	marshalFinished := time.Now()
-	if err := conn.WriteMessage(websocket.TextMessage, frame); err != nil {
-		return
-	}
-	writeFinished := time.Now()
-	fields := []any{
-		"session", sessionID,
-		"load_id", loadID,
-		"records", len(history),
-		"since", since,
-		"last_seq", lastSeq,
-		"reset", reset,
-		"durable_records", durableRecords,
-		"bytes", len(frame),
-		"setup_ms", readStarted.Sub(requestStarted).Milliseconds(),
-		"read_ms", readFinished.Sub(readStarted).Milliseconds(),
-		"filter_ms", filterFinished.Sub(readFinished).Milliseconds(),
-		"preview_ms", previewFinished.Sub(filterFinished).Milliseconds(),
-		"marshal_ms", marshalFinished.Sub(previewFinished).Milliseconds(),
-		"write_ms", writeFinished.Sub(marshalFinished).Milliseconds(),
-		"total_ms", writeFinished.Sub(requestStarted).Milliseconds(),
-	}
-	if chatLoadProfiling {
-		breakdownStarted := time.Now()
-		sourceBreakdown := chatHistoryBreakdown(sourceHistory)
-		sentBreakdown := chatHistoryBreakdown(history)
-		fields = append(fields,
-			"source_records", len(sourceHistory),
-			"source_breakdown", sourceBreakdown,
-			"sent_breakdown", sentBreakdown,
-			"breakdown_ms", time.Since(breakdownStarted).Milliseconds())
-	}
-	s.recordChatPerformance("history", fields)
-	if !running {
-		return
-	}
-
 	clientDone := make(chan struct{})
+	historyReady := make(chan struct{}, 1)
 	go func() {
 		defer close(clientDone)
 		for {
@@ -207,6 +182,16 @@ func (s *Server) handleChatWebSocket(w http.ResponseWriter, r *http.Request) {
 			var f chatClientFrame
 			if err := json.Unmarshal(data, &f); err != nil {
 				_ = conn.WriteJSON(map[string]any{"type": "error", "message": "invalid frame"})
+				continue
+			}
+			if f.Type == "history_ready" {
+				select {
+				case historyReady <- struct{}{}:
+				default:
+				}
+				continue
+			}
+			if !running {
 				continue
 			}
 			var actErr error
@@ -230,25 +215,159 @@ func (s *Server) handleChatWebSocket(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
+	writeLive := func(rec chat.Record) error {
+		if protocol == chat.ProtocolCodex && (isCodexUserMessageEcho(rec) || isCodexUnusedDiffUpdate(rec)) {
+			return nil
+		}
+		if workspace, ok := s.state.GetWorkspace(sess.WorkspaceID); ok && workspace.Path != "" {
+			rec = chatRecordForBrowser(rec, sessionID)
+		}
+		return conn.WriteJSON(map[string]any{"type": "record", "record": rec})
+	}
+
+	bytesSent, marshalTime, writeTime, err := writeChatHistory(conn, historyFrame, len(older) > 0,
+		func() []chat.Record {
+			older = prepare(older)
+			return older
+		}, historyReady, clientDone, live, writeLive)
+	if err != nil {
+		return
+	}
+	writeFinished := time.Now()
+	durableRecords := 0
+	for _, records := range [][]chat.Record{older, history} {
+		for _, rec := range records {
+			if rec.Seq > 0 {
+				durableRecords++
+			}
+		}
+	}
+	fields := []any{
+		"session", sessionID,
+		"load_id", loadID,
+		"records", len(older) + len(history),
+		"since", since,
+		"last_seq", lastSeq,
+		"reset", reset,
+		"durable_records", durableRecords,
+		"bytes", bytesSent,
+		"setup_ms", readStarted.Sub(requestStarted).Milliseconds(),
+		"read_ms", readFinished.Sub(readStarted).Milliseconds(),
+		"filter_ms", filterTime.Milliseconds(),
+		"preview_ms", previewTime.Milliseconds(),
+		"marshal_ms", marshalTime.Milliseconds(),
+		"write_ms", writeTime.Milliseconds(),
+		"total_ms", writeFinished.Sub(requestStarted).Milliseconds(),
+	}
+	if chatLoadProfiling {
+		breakdownStarted := time.Now()
+		sourceBreakdown := chatHistoryBreakdown(sourceHistory)
+		sentBreakdown := chatHistoryBreakdown(append(older, history...))
+		fields = append(fields,
+			"source_records", len(sourceHistory),
+			"source_breakdown", sourceBreakdown,
+			"sent_breakdown", sentBreakdown,
+			"breakdown_ms", time.Since(breakdownStarted).Milliseconds())
+	}
+	s.recordChatPerformance("history", fields)
+	if !running {
+		return
+	}
+
 	for {
 		select {
 		case rec, ok := <-live:
 			if !ok {
 				return // runtime stopped or dropped us; client reconnects
 			}
-			if protocol == chat.ProtocolCodex && (isCodexUserMessageEcho(rec) || isCodexUnusedDiffUpdate(rec)) {
-				continue
-			}
-			if workspace, ok := s.state.GetWorkspace(sess.WorkspaceID); ok && workspace.Path != "" {
-				rec = chatRecordForBrowser(rec, sessionID)
-			}
-			if err := conn.WriteJSON(map[string]any{"type": "record", "record": rec}); err != nil {
+			if err := writeLive(rec); err != nil {
 				return
 			}
 		case <-clientDone:
 			return
 		}
 	}
+}
+
+const chatHistoryChunkBytes = 256 * 1024
+
+func writeChatHistory(conn *wsConn, frame map[string]any, stream bool, prepareOlder func() []chat.Record, ready, clientDone <-chan struct{}, live <-chan chat.Record, writeLive func(chat.Record) error) (int, time.Duration, time.Duration, error) {
+	var bytesSent int
+	var marshalTime, writeTime time.Duration
+	write := func(value map[string]any) error {
+		started := time.Now()
+		data, err := json.Marshal(value)
+		marshalTime += time.Since(started)
+		if err != nil {
+			return err
+		}
+		started = time.Now()
+		err = conn.WriteMessageTimeout(websocket.TextMessage, data, 10*time.Second)
+		writeTime += time.Since(started)
+		bytesSent += len(data)
+		return err
+	}
+	if stream {
+		frame["backfill"] = true
+		if err := write(frame); err != nil {
+			return bytesSent, marshalTime, writeTime, err
+		}
+		var older []chat.Record
+		for start := 0; ; {
+			timeout := time.NewTimer(30 * time.Second)
+			var waitErr error
+		wait:
+			for {
+				select {
+				case <-ready:
+					break wait
+				case <-clientDone:
+					waitErr = fmt.Errorf("chat history client disconnected")
+				case <-timeout.C:
+					waitErr = fmt.Errorf("chat history client stopped acknowledging chunks")
+				case rec, ok := <-live:
+					if !ok {
+						waitErr = fmt.Errorf("chat history runtime disconnected")
+					} else {
+						waitErr = writeLive(rec)
+					}
+				}
+				if waitErr != nil {
+					break
+				}
+			}
+			timeout.Stop()
+			if waitErr != nil {
+				return bytesSent, marshalTime, writeTime, waitErr
+			}
+			if start == 0 {
+				older = prepareOlder()
+			}
+			end, size := start, 0
+			for end < len(older) && size < chatHistoryChunkBytes {
+				size += chatHistoryRecordBytes(older[end])
+				end++
+			}
+			err := write(map[string]any{"type": "history_chunk", "records": older[start:end], "done": end == len(older)})
+			if err != nil {
+				return bytesSent, marshalTime, writeTime, err
+			}
+			if end == len(older) {
+				return bytesSent, marshalTime, writeTime, nil
+			}
+			start = end
+		}
+	}
+	err := write(frame)
+	return bytesSent, marshalTime, writeTime, err
+}
+
+func chatHistoryRecordBytes(rec chat.Record) int {
+	size := 100 + len(rec.Line) + len(rec.Text)
+	for _, image := range rec.Images {
+		size += len(image.Data)
+	}
+	return size
 }
 
 func chatRecordForBrowser(rec chat.Record, sessionID string) chat.Record {
@@ -287,6 +406,60 @@ func isCodexUserMessageEcho(rec chat.Record) bool {
 	}
 	return (line.Method == "item/started" || line.Method == "item/completed") &&
 		line.Params.Item.Type == "userMessage"
+}
+
+// Consecutive thinking estimates all set the same browser activity phase.
+// Keep the last estimate in each run and preserve its durable sequence.
+func compactClaudeHistory(history []chat.Record) []chat.Record {
+	compacted := history[:0]
+	previousThinking := false
+	for _, rec := range history {
+		thinking := isClaudeThinkingEstimate(rec)
+		if thinking && previousThinking {
+			compacted[len(compacted)-1] = rec
+		} else {
+			compacted = append(compacted, trimClaudeToolResult(rec))
+		}
+		previousThinking = thinking
+	}
+	clear(history[len(compacted):])
+	return compacted
+}
+
+// The browser renders tool output from message.content and reads the
+// structured envelope only for task and agent activity.
+func trimClaudeToolResult(rec chat.Record) chat.Record {
+	if rec.Type != chat.RecordHarness || !bytes.Contains(rec.Line, []byte(`"tool_use_result"`)) {
+		return rec
+	}
+	var line map[string]json.RawMessage
+	if json.Unmarshal(rec.Line, &line) != nil || string(line["type"]) != `"user"` || line["tool_use_result"] == nil {
+		return rec
+	}
+	envelope := bytes.TrimSpace(line["tool_use_result"])
+	if len(envelope) > 0 && envelope[0] == '{' {
+		var result map[string]json.RawMessage
+		if json.Unmarshal(envelope, &result) != nil ||
+			result["task"] != nil || result["taskId"] != nil || result["agentId"] != nil {
+			return rec
+		}
+	}
+	delete(line, "tool_use_result")
+	if trimmed, err := json.Marshal(line); err == nil {
+		rec.Line = trimmed
+	}
+	return rec
+}
+
+func isClaudeThinkingEstimate(rec chat.Record) bool {
+	if rec.Type != chat.RecordHarness || !bytes.Contains(rec.Line, []byte(`"thinking_tokens"`)) {
+		return false
+	}
+	var line struct {
+		Type    string `json:"type"`
+		Subtype string `json:"subtype"`
+	}
+	return json.Unmarshal(rec.Line, &line) == nil && line.Type == "system" && line.Subtype == "thinking_tokens"
 }
 
 // compactCodexHistory removes Codex events that the dashboard does not use.

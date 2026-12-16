@@ -20,6 +20,7 @@ export interface ChatHistoryMetadata {
   since?: number;
   lastSeq?: number;
   reset?: boolean;
+  backfill?: boolean;
 }
 
 export interface ChatSocketHandlers {
@@ -29,6 +30,7 @@ export interface ChatSocketHandlers {
     timing: ChatHistoryTiming,
     metadata: ChatHistoryMetadata
   ): void;
+  onHistoryChunk?(records: ConversationRecord[], done: boolean): void;
   onRecord(record: ConversationRecord): void;
   onStatus(status: ChatSocketStatus): void;
   onError?(message: string): void;
@@ -114,16 +116,33 @@ export class ChatSocket {
     this.handlers.onStatus('connecting');
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const since = this.getSince?.();
-    const query = since === undefined ? '' : `?since=${since}`;
+    const query = since === undefined ? '?history=stream' : `?since=${since}`;
     const wsUrl = `${protocol}//${window.location.host}/ws/chat/${this.sessionId}${query}`;
     const ws = transport.createWebSocket(wsUrl);
     this.ws = ws;
+    // Give React a paint opportunity before asking for another history chunk.
+    // A timer keeps backfill moving in a hidden or throttled tab.
+    const acknowledgeHistory = () => {
+      let first = 0;
+      let second = 0;
+      const acknowledge = () => {
+        clearTimeout(fallback);
+        cancelAnimationFrame(first);
+        cancelAnimationFrame(second);
+        if (this.ws === ws) this.writeFrame({ type: 'history_ready' });
+      };
+      const fallback = setTimeout(acknowledge, document.hidden ? 0 : 100);
+      first = requestAnimationFrame(() => {
+        second = requestAnimationFrame(acknowledge);
+      });
+    };
     ws.onopen = () => {
       openedAt = performance.now();
       this.delayMs = initialDelayMs;
       this.handlers.onStatus('connected');
     };
     ws.onmessage = (ev: MessageEvent) => {
+      if (this.ws !== ws) return;
       const receivedAt = performance.now();
       const raw = String(ev.data);
       let frame: {
@@ -133,6 +152,8 @@ export class ChatSocket {
         since?: number;
         last_seq?: number;
         reset?: boolean;
+        backfill?: boolean;
+        done?: boolean;
         records?: ConversationRecord[];
         record?: ConversationRecord;
         message?: string;
@@ -156,8 +177,17 @@ export class ChatSocket {
             parsedAt,
             frameChars: raw.length,
           },
-          { since: frame.since, lastSeq: frame.last_seq, reset: frame.reset }
+          {
+            since: frame.since,
+            lastSeq: frame.last_seq,
+            reset: frame.reset,
+            ...(frame.backfill ? { backfill: true } : {}),
+          }
         );
+        if (frame.backfill) acknowledgeHistory();
+      } else if (frame.type === 'history_chunk') {
+        this.handlers.onHistoryChunk?.(frame.records ?? [], frame.done === true);
+        if (!frame.done) acknowledgeHistory();
       } else if (frame.type === 'record' && frame.record) {
         this.handlers.onRecord(frame.record);
       } else if (frame.type === 'error') {
@@ -166,6 +196,8 @@ export class ChatSocket {
     };
     ws.onclose = () => {
       if (this.closedByUser) return;
+      // A superseded socket closing late must not orphan the live one.
+      if (this.ws !== ws) return;
       this.handlers.onStatus('disconnected');
       this.scheduleReconnect();
     };

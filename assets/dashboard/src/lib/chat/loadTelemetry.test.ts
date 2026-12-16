@@ -80,6 +80,25 @@ it('uploads resume fields unchanged', async () => {
   });
 });
 
+it('records a session activation from the input event time', async () => {
+  const { markSessionNavigation } = await import('./loadTelemetry');
+  const { clientPerf } = await import('../clientPerf');
+  const record = vi.spyOn(clientPerf, 'recordNavigation').mockReturnValue(undefined);
+  const eventTime = performance.now() - 7;
+
+  markSessionNavigation('chat-1', eventTime);
+
+  expect(record).toHaveBeenCalledWith(
+    {
+      kind: 'session-activation',
+      route: '/sessions/chat-1',
+      inputDelayMs: expect.any(Number),
+    },
+    eventTime
+  );
+  expect(record.mock.calls[0][0].inputDelayMs as number).toBeGreaterThanOrEqual(7);
+});
+
 it('uploads measurements left by the old tab-storage code', async () => {
   sessionStorage.setItem(
     'schmux:chat-load-samples',

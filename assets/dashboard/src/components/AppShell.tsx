@@ -340,9 +340,9 @@ export default function AppShell() {
     navigateToWorkspace(navigate, workspaces || [], workspaceId);
   };
 
-  const handleSessionClick = (sessId: string) => {
+  const handleSessionClick = (sessId: string, eventTime: number) => {
     armSidebarAutoScroll();
-    markSessionNavigation(sessId);
+    markSessionNavigation(sessId, eventTime);
     navigate(`/sessions/${sessId}`);
   };
 
@@ -915,8 +915,9 @@ export default function AppShell() {
                               data-tour={
                                 wsIndex === 0 && sessIndex === 0 ? 'sidebar-session' : undefined
                               }
-                              onClick={() =>
-                                sess.status !== 'disposing' && handleSessionClick(sess.id)
+                              onClick={(e) =>
+                                sess.status !== 'disposing' &&
+                                handleSessionClick(sess.id, e.timeStamp)
                               }
                               role="button"
                               tabIndex={0}
@@ -924,7 +925,7 @@ export default function AppShell() {
                                 if (sess.status === 'disposing') return;
                                 if (e.key === 'Enter' || e.key === ' ') {
                                   e.preventDefault();
-                                  handleSessionClick(sess.id);
+                                  handleSessionClick(sess.id, e.timeStamp);
                                 }
                               }}
                             >

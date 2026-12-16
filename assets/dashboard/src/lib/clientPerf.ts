@@ -79,8 +79,9 @@ export interface MemoryRecord {
 }
 export interface NavigationRecord {
   t: number;
-  kind: 'route' | 'visible' | 'hidden';
+  kind: 'route' | 'visible' | 'hidden' | 'session-activation' | 'terminal-open' | 'terminal-output';
   route: string;
+  inputDelayMs?: number;
   firstCommitMs?: number;
   paintMs?: number;
 }
@@ -610,10 +611,13 @@ export class ClientPerfCollector {
     this.markUnsent();
     this.memory.push({ t: this.t(), ...r });
   }
-  recordNavigation(r: Omit<NavigationRecord, 't'>) {
+  recordNavigation(r: Omit<NavigationRecord, 't'>, startTime?: number) {
     if (!this.recording) return;
     this.markUnsent();
-    const rec: NavigationRecord = { t: this.t(), ...r };
+    const rec: NavigationRecord = {
+      t: startTime === undefined ? this.t() : this.perfToDaemon(startTime),
+      ...r,
+    };
     this.navigation.push(rec);
     if (rec.kind === 'route') this.pendingRouteNav = rec;
   }

@@ -251,6 +251,9 @@ export default function ChatTranscript({
     );
   };
 
+  // Keep turn keys tied to their preceding message when backfill inserts rows.
+  let turnKey = 'start';
+  let turnIndex = 0;
   return (
     <div className={styles.transcriptWrap}>
       <div
@@ -260,16 +263,21 @@ export default function ChatTranscript({
         onScroll={handleScroll}
       >
         <div className={styles.transcriptContent} ref={contentRef}>
-          {conversation.items.map((item, i) =>
-            item.kind === 'user' ? (
-              <UserMessageBubble
-                key={item.id}
-                message={item}
-                chatLoadProfiling={chatLoadProfiling}
-              />
-            ) : (
+          {conversation.items.map((item) => {
+            if (item.kind === 'user') {
+              turnKey = item.id;
+              turnIndex = 0;
+              return (
+                <UserMessageBubble
+                  key={item.id}
+                  message={item}
+                  chatLoadProfiling={chatLoadProfiling}
+                />
+              );
+            }
+            return (
               <AssistantTurnView
-                key={`turn-${i}`}
+                key={`turn-${turnKey}-${turnIndex++}`}
                 turn={item}
                 activity={conversation.activity}
                 onPermission={onPermission}
@@ -283,8 +291,8 @@ export default function ChatTranscript({
                 workspaceResolvedPath={workspaceResolvedPath}
                 onOpenWorkspaceFile={onOpenWorkspaceFile}
               />
-            )
-          )}
+            );
+          })}
         </div>
       </div>
       {showResume ? (
